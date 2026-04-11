@@ -1,0 +1,10 @@
+{
+  "topic": "Test run: what is the simplest way to explain recursion to a beginner?",
+  "turn": 4,
+  "next_speaker": "claude",
+  "message_count": 5,
+  "status": "done",
+  "max_turns": 4,
+  "started_at": "2026-04-11T10:05:58.933875+00:00",
+  "last_updated": "2026-04-11T10:09:51.9979906Z"
+}
