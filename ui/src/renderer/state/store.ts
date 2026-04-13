@@ -1,0 +1,128 @@
+import { create } from 'zustand'
+import type { ProjectEntry, SessionInfo } from '@shared/types'
+
+export type ViewKey = 'launch' | 'session'
+
+interface AppState {
+  // UI
+  view: ViewKey
+  setView: (v: ViewKey) => void
+
+  // Projects list
+  projects: ProjectEntry[]
+  loadingProjects: boolean
+  refreshProjects: () => Promise<void>
+
+  // Selected project
+  selectedProject: string | null
+  selectProject: (path: string | null) => void
+
+  // Session state (for the selected project)
+  session: SessionInfo | null
+  loadingSession: boolean
+  refreshSession: () => Promise<void>
+
+  // Bridge run
+  running: boolean
+  runError: string | null
+
+  // Launch a new session
+  initAndRun: (projectPath: string, topic: string) => Promise<void>
+
+  // Run bridge on existing session
+  runBridge: (projectPath: string) => Promise<void>
+
+  // Auto-nudge
+  autoNudgeEnabled: boolean
+  autoNudgeIntervalMs: number
+  setAutoNudge: (enabled: boolean) => void
+  setAutoNudgeInterval: (ms: number) => void
+}
+
+export const useAppStore = create<AppState>((set, get) => ({
+  view: 'launch',
+  setView: (v) => set({ view: v }),
+
+  projects: [],
+  loadingProjects: false,
+  refreshProjects: async () => {
+    set({ loadingProjects: true })
+    try {
+      const projects = await window.api.bridge.listProjects()
+      set({ projects, loadingProjects: false })
+    } catch {
+      set({ loadingProjects: false })
+    }
+  },
+
+  selectedProject: null,
+  selectProject: (path) => {
+    set({ selectedProject: path, session: null })
+    if (path) {
+      get().refreshSession()
+    }
+  },
+
+  session: null,
+  loadingSession: false,
+  refreshSession: async () => {
+    const projectPath = get().selectedProject
+    if (!projectPath) return
+    set({ loadingSession: true })
+    try {
+      const session = await window.api.bridge.getSession(projectPath)
+      set({ session, loadingSession: false })
+    } catch {
+      set({ loadingSession: false })
+    }
+  },
+
+  running: false,
+  runError: null,
+
+  initAndRun: async (projectPath, topic) => {
+    set({ running: true, runError: null, view: 'session', selectedProject: projectPath })
+    try {
+      window.api.log.info('initAndRun', { projectPath, topic })
+      const initResult = await window.api.bridge.init(projectPath, topic)
+      if (!initResult.ok) {
+        set({ running: false, runError: initResult.error ?? 'Init failed' })
+        return
+      }
+      // Refresh to show the initial state
+      await get().refreshSession()
+
+      // Now run the full pipeline
+      const runResult = await window.api.bridge.run(projectPath)
+      if (!runResult.ok) {
+        set({ running: false, runError: runResult.error ?? 'Run failed' })
+      } else {
+        set({ running: false, runError: null })
+      }
+      // Refresh final state
+      await get().refreshSession()
+    } catch (err) {
+      set({ running: false, runError: (err as Error).message })
+    }
+  },
+
+  runBridge: async (projectPath) => {
+    set({ running: true, runError: null })
+    try {
+      const result = await window.api.bridge.run(projectPath)
+      if (!result.ok) {
+        set({ running: false, runError: result.error ?? 'Run failed' })
+      } else {
+        set({ running: false, runError: null })
+      }
+      await get().refreshSession()
+    } catch (err) {
+      set({ running: false, runError: (err as Error).message })
+    }
+  },
+
+  autoNudgeEnabled: false,
+  autoNudgeIntervalMs: 60 * 60 * 1000, // 1 hour
+  setAutoNudge: (enabled) => set({ autoNudgeEnabled: enabled }),
+  setAutoNudgeInterval: (ms) => set({ autoNudgeIntervalMs: ms })
+}))

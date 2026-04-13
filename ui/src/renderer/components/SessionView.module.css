@@ -1,0 +1,177 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.empty {
+  text-align: center;
+  padding: var(--space-7);
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--color-text-dim);
+}
+
+/* Status bar */
+.statusBar {
+  background: var(--color-bg-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.statusGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.statusCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 80px;
+}
+
+.statusCellWide {
+  flex: 1;
+  min-width: 200px;
+}
+
+.statusLabel {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-text-dim);
+}
+
+.statusValue {
+  font-size: 13.5px;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusValueHighlight {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.statusActions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.actionBtn {
+  background: linear-gradient(135deg, var(--color-claude), var(--color-codex));
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 8px 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-bg-0);
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.actionBtn:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.actionBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.actionBtnSecondary {
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 14px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.actionBtnSecondary:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.actionBtnSecondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Phase progress bar */
+.phaseBar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 var(--space-2);
+}
+
+.phaseStep {
+  padding: 6px 16px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-dim);
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.phaseStepActive {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.phaseStepDone {
+  background: rgba(76, 208, 164, 0.08);
+  color: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.phaseConnector {
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+  min-width: 12px;
+}
+
+/* Banners */
+.error {
+  padding: var(--space-3) var(--space-4);
+  background: rgba(255, 91, 108, 0.08);
+  border: 1px solid rgba(255, 91, 108, 0.3);
+  border-radius: var(--radius-md);
+  color: var(--color-danger);
+  font-size: 13px;
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+}
+
+.runningBanner {
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-accent-soft);
+  border: 1px solid rgba(139, 124, 255, 0.3);
+  border-radius: var(--radius-md);
+  color: var(--color-accent);
+  font-size: 13px;
+}

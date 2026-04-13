@@ -1,0 +1,203 @@
+import { spawn } from 'node:child_process'
+import { readFile, readdir, stat } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { getLogger, logError } from './logger'
+import type { BridgeState, ThreadMessage, SessionInfo, ProjectEntry, RunResult } from '@shared/types'
+
+// Paths relative to the monorepo layout: agent-bridge/ui/ is this app,
+// agent-bridge/scripts/ is the Python orchestrator.
+const BRIDGE_SCRIPTS = resolve(__dirname, '..', '..', '..', 'scripts')
+const PROJECTS_DIR = resolve('C:/Users/gabeb/projects')
+
+function python(): string {
+  return 'python'
+}
+
+// ---------------------------------------------------------------------------
+// List all folders in ~/projects that could be targets
+// ---------------------------------------------------------------------------
+export async function listProjects(): Promise<ProjectEntry[]> {
+  const log = getLogger()
+  try {
+    const entries = await readdir(PROJECTS_DIR, { withFileTypes: true })
+    const projects: ProjectEntry[] = []
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      if (entry.name.startsWith('.')) continue
+      const fullPath = join(PROJECTS_DIR, entry.name)
+      const hasBridge = existsSync(join(fullPath, '.bridge', 'state.json'))
+      projects.push({ name: entry.name, path: fullPath, hasBridge })
+    }
+    projects.sort((a, b) => a.name.localeCompare(b.name))
+    return projects
+  } catch (err) {
+    logError('listProjects failed', err)
+    return []
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Initialize a new bridge session
+// ---------------------------------------------------------------------------
+export async function initBridge(projectPath: string, topic: string): Promise<RunResult> {
+  const log = getLogger()
+  log.info({ projectPath, topic }, 'initBridge')
+
+  try {
+    const result = await runPython([
+      join(BRIDGE_SCRIPTS, 'start.py'),
+      topic,
+      '--project', projectPath
+    ])
+    if (result.exitCode !== 0) {
+      return { ok: false, error: result.stderr || `start.py exited with code ${result.exitCode}` }
+    }
+    const state = await readState(projectPath)
+    return { ok: true, state: state ?? undefined }
+  } catch (err) {
+    logError('initBridge failed', err)
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Run the bridge pipeline (discuss -> implement -> review)
+// This runs in the background; the renderer polls state.json for progress.
+// ---------------------------------------------------------------------------
+export async function runBridge(projectPath: string): Promise<RunResult> {
+  const log = getLogger()
+  log.info({ projectPath }, 'runBridge')
+
+  try {
+    const result = await runPython([
+      join(BRIDGE_SCRIPTS, 'bridge.py'),
+      '--project', projectPath
+    ], 60 * 30) // 30 min timeout for full pipeline
+
+    if (result.exitCode !== 0) {
+      return { ok: false, error: result.stderr || `bridge.py exited with code ${result.exitCode}` }
+    }
+    const state = await readState(projectPath)
+    return { ok: true, state: state ?? undefined }
+  } catch (err) {
+    logError('runBridge failed', err)
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Read current session state + thread
+// ---------------------------------------------------------------------------
+export async function getSession(projectPath: string): Promise<SessionInfo | null> {
+  const state = await readState(projectPath)
+  if (!state) return null
+
+  const thread = await readThread(projectPath)
+  return { state, thread }
+}
+
+async function readState(projectPath: string): Promise<BridgeState | null> {
+  const stateFile = join(projectPath, '.bridge', 'state.json')
+  try {
+    const raw = await readFile(stateFile, 'utf-8')
+    return JSON.parse(raw) as BridgeState
+  } catch {
+    return null
+  }
+}
+
+async function readThread(projectPath: string): Promise<ThreadMessage[]> {
+  const threadDir = join(projectPath, '.bridge', 'thread')
+  try {
+    const files = (await readdir(threadDir))
+      .filter(f => f.endsWith('.md'))
+      .sort()
+
+    const messages: ThreadMessage[] = []
+    for (const filename of files) {
+      const raw = await readFile(join(threadDir, filename), 'utf-8')
+      const parsed = parseThreadFile(raw, filename)
+      if (parsed) messages.push(parsed)
+    }
+    return messages
+  } catch {
+    return []
+  }
+}
+
+function parseThreadFile(raw: string, filename: string): ThreadMessage | null {
+  // Parse YAML frontmatter + body
+  const fmMatch = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
+  if (!fmMatch) {
+    return {
+      index: 0,
+      speaker: 'unknown',
+      timestamp: '',
+      replies_to: null,
+      body: raw,
+      filename
+    }
+  }
+
+  const fm = fmMatch[1]
+  const body = fmMatch[2].trim()
+
+  const indexMatch = fm.match(/index:\s*(\d+)/)
+  const speakerMatch = fm.match(/speaker:\s*(\S+)/)
+  const tsMatch = fm.match(/timestamp:\s*(\S+)/)
+  const replyMatch = fm.match(/replies_to:\s*(\S+)/)
+
+  return {
+    index: indexMatch ? parseInt(indexMatch[1]) : 0,
+    speaker: speakerMatch ? speakerMatch[1] : 'unknown',
+    timestamp: tsMatch ? tsMatch[1] : '',
+    replies_to: replyMatch && replyMatch[1] !== 'null' ? parseInt(replyMatch[1]) : null,
+    body,
+    filename
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Python subprocess helper
+// ---------------------------------------------------------------------------
+function runPython(args: string[], timeoutSec = 600): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const log = getLogger()
+    const proc = spawn(python(), args, {
+      cwd: PROJECTS_DIR,
+      env: { ...process.env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: true
+    })
+
+    let stdout = ''
+    let stderr = ''
+
+    proc.stdout.on('data', (data: Buffer) => {
+      stdout += data.toString('utf-8')
+    })
+    proc.stderr.on('data', (data: Buffer) => {
+      stderr += data.toString('utf-8')
+    })
+
+    const timer = setTimeout(() => {
+      proc.kill('SIGTERM')
+      reject(new Error(`Python process timed out after ${timeoutSec}s`))
+    }, timeoutSec * 1000)
+
+    proc.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+
+    proc.on('close', (code) => {
+      clearTimeout(timer)
+      log.info({ args: args.slice(0, 2), exitCode: code }, 'python process exited')
+      if (stderr) {
+        log.info({ stderr: stderr.slice(-500) }, 'python stderr')
+      }
+      resolve({ exitCode: code ?? 1, stdout, stderr })
+    })
+  })
+}

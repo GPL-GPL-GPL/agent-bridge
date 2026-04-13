@@ -1,0 +1,60 @@
+import { ipcMain, shell } from 'electron'
+import { getLogger, logError } from './logger'
+import { listProjects, initBridge, runBridge, getSession } from './bridge-runner'
+
+export function registerIpc(): void {
+  const log = getLogger()
+
+  ipcMain.handle('bridge:listProjects', async () => {
+    try {
+      return await listProjects()
+    } catch (err) {
+      logError('ipc bridge:listProjects failed', err)
+      throw new Error((err as Error).message ?? 'failed to list projects')
+    }
+  })
+
+  ipcMain.handle('bridge:init', async (_e, projectPath: string, topic: string) => {
+    try {
+      return await initBridge(projectPath, topic)
+    } catch (err) {
+      logError('ipc bridge:init failed', err)
+      throw new Error((err as Error).message ?? 'failed to init bridge')
+    }
+  })
+
+  ipcMain.handle('bridge:run', async (_e, projectPath: string) => {
+    try {
+      return await runBridge(projectPath)
+    } catch (err) {
+      logError('ipc bridge:run failed', err)
+      throw new Error((err as Error).message ?? 'failed to run bridge')
+    }
+  })
+
+  ipcMain.handle('bridge:getSession', async (_e, projectPath: string) => {
+    try {
+      return await getSession(projectPath)
+    } catch (err) {
+      logError('ipc bridge:getSession failed', err)
+      return null
+    }
+  })
+
+  ipcMain.handle('bridge:openFolder', async (_e, projectPath: string) => {
+    try {
+      await shell.openPath(projectPath)
+    } catch (err) {
+      logError('ipc bridge:openFolder failed', err)
+    }
+  })
+
+  ipcMain.on('log:error', (_e, msg: string, meta?: Record<string, unknown>) => {
+    log.error({ ...(meta ?? {}), source: 'renderer' }, msg)
+  })
+  ipcMain.on('log:info', (_e, msg: string, meta?: Record<string, unknown>) => {
+    log.info({ ...(meta ?? {}), source: 'renderer' }, msg)
+  })
+
+  log.info('ipc: handlers registered')
+}

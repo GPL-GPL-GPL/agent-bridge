@@ -1,0 +1,18 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { Api } from '@shared/types'
+
+const api: Api = {
+  bridge: {
+    listProjects: () => ipcRenderer.invoke('bridge:listProjects'),
+    init: (projectPath, topic) => ipcRenderer.invoke('bridge:init', projectPath, topic),
+    run: (projectPath) => ipcRenderer.invoke('bridge:run', projectPath),
+    getSession: (projectPath) => ipcRenderer.invoke('bridge:getSession', projectPath),
+    openFolder: (projectPath) => ipcRenderer.invoke('bridge:openFolder', projectPath)
+  },
+  log: {
+    error: (msg, meta) => ipcRenderer.send('log:error', msg, meta),
+    info: (msg, meta) => ipcRenderer.send('log:info', msg, meta)
+  }
+}
+
+contextBridge.exposeInMainWorld('api', api)

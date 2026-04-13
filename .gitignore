@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+
+# UI build artifacts
+ui/node_modules/
+ui/out/
+ui/dist/
