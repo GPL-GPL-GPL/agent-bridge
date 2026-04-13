@@ -32,6 +32,9 @@ interface AppState {
   // Run bridge on existing session
   runBridge: (projectPath: string) => Promise<void>
 
+  // Nudge: reset done session and run improvement cycle
+  nudgeBridge: (projectPath: string) => Promise<void>
+
   // Auto-nudge
   autoNudgeEnabled: boolean
   autoNudgeIntervalMs: number
@@ -112,6 +115,21 @@ export const useAppStore = create<AppState>((set, get) => ({
       const result = await window.api.bridge.run(projectPath)
       if (!result.ok) {
         set({ running: false, runError: result.error ?? 'Run failed' })
+      } else {
+        set({ running: false, runError: null })
+      }
+      await get().refreshSession()
+    } catch (err) {
+      set({ running: false, runError: (err as Error).message })
+    }
+  },
+
+  nudgeBridge: async (projectPath) => {
+    set({ running: true, runError: null })
+    try {
+      const result = await window.api.bridge.nudge(projectPath)
+      if (!result.ok) {
+        set({ running: false, runError: result.error ?? 'Nudge failed' })
       } else {
         set({ running: false, runError: null })
       }

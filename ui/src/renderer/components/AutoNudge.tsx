@@ -10,7 +10,7 @@ export default function AutoNudge(): JSX.Element {
   const selectedProject = useAppStore((s) => s.selectedProject)
   const running = useAppStore((s) => s.running)
   const session = useAppStore((s) => s.session)
-  const runBridge = useAppStore((s) => s.runBridge)
+  const nudgeBridge = useAppStore((s) => s.nudgeBridge)
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const lastNudgeRef = useRef<number>(0)
@@ -23,8 +23,8 @@ export default function AutoNudge(): JSX.Element {
 
     window.api.log.info('auto-nudge triggered', { project: selectedProject })
     lastNudgeRef.current = Date.now()
-    runBridge(selectedProject)
-  }, [selectedProject, running, session, runBridge])
+    nudgeBridge(selectedProject)
+  }, [selectedProject, running, session, nudgeBridge])
 
   // Set up / tear down the interval
   useEffect(() => {

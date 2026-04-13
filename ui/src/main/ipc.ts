@@ -1,6 +1,6 @@
 import { ipcMain, shell } from 'electron'
 import { getLogger, logError } from './logger'
-import { listProjects, createProject, initBridge, runBridge, getSession } from './bridge-runner'
+import { listProjects, createProject, initBridge, runBridge, nudgeBridge, getSession } from './bridge-runner'
 
 export function registerIpc(): void {
   const log = getLogger()
@@ -38,6 +38,15 @@ export function registerIpc(): void {
     } catch (err) {
       logError('ipc bridge:run failed', err)
       throw new Error((err as Error).message ?? 'failed to run bridge')
+    }
+  })
+
+  ipcMain.handle('bridge:nudge', async (_e, projectPath: string) => {
+    try {
+      return await nudgeBridge(projectPath)
+    } catch (err) {
+      logError('ipc bridge:nudge failed', err)
+      throw new Error((err as Error).message ?? 'failed to nudge bridge')
     }
   })
 

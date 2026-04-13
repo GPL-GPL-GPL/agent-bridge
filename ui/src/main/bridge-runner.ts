@@ -120,6 +120,31 @@ export async function runBridge(projectPath: string): Promise<RunResult> {
 }
 
 // ---------------------------------------------------------------------------
+// Nudge: reset a done session and run a new improvement cycle
+// ---------------------------------------------------------------------------
+export async function nudgeBridge(projectPath: string): Promise<RunResult> {
+  const log = getLogger()
+  log.info({ projectPath }, 'nudgeBridge')
+
+  try {
+    const result = await runPython([
+      join(BRIDGE_SCRIPTS, 'bridge.py'),
+      '--project', projectPath,
+      '--nudge'
+    ], 60 * 30) // 30 min timeout
+
+    if (result.exitCode !== 0) {
+      return { ok: false, error: result.stderr || `bridge.py --nudge exited with code ${result.exitCode}` }
+    }
+    const state = await readState(projectPath)
+    return { ok: true, state: state ?? undefined }
+  } catch (err) {
+    logError('nudgeBridge failed', err)
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Read current session state + thread
 // ---------------------------------------------------------------------------
 export async function getSession(projectPath: string): Promise<SessionInfo | null> {

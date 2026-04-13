@@ -234,6 +234,14 @@ Then update .bridge/state.json: set phase to "done", status to "done", increment
 
 You are READ-ONLY. Do not edit project files. Do not spawn subagents. Review, write findings, update state, then exit."""
 
+NUDGE_TOPIC = (
+    "Assess the last work that was done, the current state of the project, "
+    "and what can be done to improve either aesthetics, workflow, security, "
+    "functionality, or code efficiency. Read the full thread history and all "
+    "project files to understand what has already been built, then propose "
+    "the single highest-impact improvement."
+)
+
 
 # --------------------------------------------------------------------------
 # Main
@@ -252,6 +260,10 @@ def main() -> int:
         "--dry-run", action="store_true",
         help="print what would happen, no CLI invocations",
     )
+    parser.add_argument(
+        "--nudge", action="store_true",
+        help="reset a done session for a new improvement cycle",
+    )
     args = parser.parse_args()
 
     project_path = Path(args.project).resolve()
@@ -266,6 +278,34 @@ def main() -> int:
     log.info("Phase: %s | Status: %s | Turn: %d/%d",
              state.get("phase"), state.get("status"),
              state.get("turn", 0), state.get("max_turns", 10))
+
+    # ---- NUDGE: reset a done session for a new improvement cycle ----
+    if args.nudge:
+        if state.get("phase") != "done":
+            log.error("--nudge only works when phase is 'done' (current: %s)", state.get("phase"))
+            return 2
+        log.info("=== NUDGE: starting new improvement cycle ===")
+        state["phase"] = "discuss"
+        state["status"] = "nudge"
+        state["turn"] = 0
+        state["next_speaker"] = "claude"
+        state["max_turns"] = 10
+        state["topic"] = NUDGE_TOPIC
+        write_state(paths, state)
+
+        # Write a system message to the thread with the nudge prompt
+        idx = highest_index(paths) + 1
+        nudge_file = paths["thread"] / f"{idx:04d}-system-nudge.md"
+        ts = datetime.now(timezone.utc).isoformat()
+        nudge_file.write_text(
+            f"---\nindex: {idx}\nspeaker: system\ntimestamp: {ts}\nreplies_to: null\n---\n\n"
+            f"**Auto-nudge: new improvement cycle**\n\n{NUDGE_TOPIC}\n",
+            encoding="utf-8",
+        )
+        state["message_count"] = idx + 1
+        write_state(paths, state)
+        log.info("Nudge system message written to %s", nudge_file.name)
+        # Fall through to the discuss phase below
 
     # ---- DISCUSS PHASE ----
     if state.get("phase") == "discuss":
