@@ -132,21 +132,53 @@ def _run_cli(cmd: list[str], project_path: Path, paths: dict,
     log_path = paths["logs"] / f"{ts}-turn{turn_index:04d}-{speaker}-{label}.log"
 
     start = time.monotonic()
+    stdout_lines: list[str] = []
+    stderr_lines: list[str] = []
+
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             cmd,
             cwd=str(project_path),
             stdin=subprocess.DEVNULL,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=60 * 10,
         )
+
+        import threading
+
+        def _read_stream(stream, collector, prefix):
+            for line in stream:
+                collector.append(line)
+                # Stream to bridge.py's stderr so Node can pick it up
+                print(f"[{prefix}] {line}", end="", file=sys.stderr, flush=True)
+            stream.close()
+
+        t_out = threading.Thread(
+            target=_read_stream,
+            args=(proc.stdout, stdout_lines, f"{speaker}/stdout"),
+        )
+        t_err = threading.Thread(
+            target=_read_stream,
+            args=(proc.stderr, stderr_lines, f"{speaker}/stderr"),
+        )
+        t_out.start()
+        t_err.start()
+
+        proc.wait(timeout=60 * 10)
+        t_out.join(timeout=5)
+        t_err.join(timeout=5)
+
     except subprocess.TimeoutExpired:
+        proc.kill()
         log.error("Turn %d (%s/%s) timed out after 10 minutes", turn_index, speaker, label)
         raise
+
     elapsed = time.monotonic() - start
+    stdout_text = "".join(stdout_lines)
+    stderr_text = "".join(stderr_lines)
 
     with log_path.open("w", encoding="utf-8") as f:
         f.write(f"# CMD: {cmd}\n")
@@ -154,9 +186,9 @@ def _run_cli(cmd: list[str], project_path: Path, paths: dict,
         f.write(f"# RETURNCODE: {proc.returncode}\n")
         f.write(f"# ELAPSED_SEC: {elapsed:.1f}\n")
         f.write("\n# ===== STDOUT =====\n")
-        f.write(proc.stdout or "")
+        f.write(stdout_text)
         f.write("\n# ===== STDERR =====\n")
-        f.write(proc.stderr or "")
+        f.write(stderr_text)
 
     log.info(
         "Turn %d (%s/%s) finished rc=%d in %.1fs; log: %s",
@@ -164,8 +196,13 @@ def _run_cli(cmd: list[str], project_path: Path, paths: dict,
     )
     if proc.returncode != 0:
         log.error("Non-zero exit from %s. stderr tail:\n%s",
-                  speaker, (proc.stderr or "")[-1000:])
-    return proc
+                  speaker, stderr_text[-1000:])
+
+    # Return a CompletedProcess for compatibility
+    return subprocess.CompletedProcess(
+        args=cmd, returncode=proc.returncode,
+        stdout=stdout_text, stderr=stderr_text,
+    )
 
 
 # --------------------------------------------------------------------------

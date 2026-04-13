@@ -17,6 +17,13 @@ const api: Api = {
   log: {
     error: (msg, meta) => ipcRenderer.send('log:error', msg, meta),
     info: (msg, meta) => ipcRenderer.send('log:info', msg, meta)
+  },
+  onLogLine: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, line: string): void => {
+      callback(line)
+    }
+    ipcRenderer.on('bridge:logLine', handler)
+    return () => ipcRenderer.removeListener('bridge:logLine', handler)
   }
 }
 

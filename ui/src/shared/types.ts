@@ -57,6 +57,7 @@ export interface Api {
     error: (msg: string, meta?: Record<string, unknown>) => void
     info: (msg: string, meta?: Record<string, unknown>) => void
   }
+  onLogLine: (callback: (line: string) => void) => () => void
 }
 
 declare global {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAppStore } from '../state/store'
 import ThreadViewer from './ThreadViewer'
+import LogViewer from './LogViewer'
 import AutoNudge from './AutoNudge'
 import styles from './SessionView.module.css'
 
@@ -145,6 +146,9 @@ export default function SessionView(): JSX.Element {
           Agents are working. The thread below updates every 5 seconds.
         </div>
       )}
+
+      {/* Live agent output */}
+      <LogViewer />
 
       {/* User interject */}
       {(

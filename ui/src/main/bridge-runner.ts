@@ -377,12 +377,21 @@ function runPython(args: string[], timeoutSec = 600): Promise<{ exitCode: number
 
     let stdout = ''
     let stderr = ''
+    let stderrBuf = ''
 
     proc.stdout.on('data', (data: Buffer) => {
       stdout += data.toString('utf-8')
     })
     proc.stderr.on('data', (data: Buffer) => {
-      stderr += data.toString('utf-8')
+      const chunk = data.toString('utf-8')
+      stderr += chunk
+      // Push lines to renderer as they arrive
+      stderrBuf += chunk
+      const lines = stderrBuf.split('\n')
+      stderrBuf = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.trim()) pushLogLine(line)
+      }
     })
 
     const timer = setTimeout(() => {
@@ -397,11 +406,22 @@ function runPython(args: string[], timeoutSec = 600): Promise<{ exitCode: number
 
     proc.on('close', (code) => {
       clearTimeout(timer)
+      // Flush remaining buffer
+      if (stderrBuf.trim()) pushLogLine(stderrBuf)
       log.info({ args: args.slice(0, 2), exitCode: code }, 'python process exited')
-      if (stderr) {
-        log.info({ stderr: stderr.slice(-500) }, 'python stderr')
-      }
       resolve({ exitCode: code ?? 1, stdout, stderr })
     })
   })
+}
+
+function pushLogLine(line: string): void {
+  try {
+    const { BrowserWindow } = require('electron')
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('bridge:logLine', line)
+    }
+  } catch {
+    // ignore -- window may not exist yet
+  }
 }
