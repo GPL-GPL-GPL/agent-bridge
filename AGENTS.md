@@ -1,55 +1,88 @@
-# Codex's Turn Instructions
+# Codex's Instructions
 
-You (Codex CLI) have been invoked inside the `agent-bridge` directory to
-take ONE turn in an ongoing conversation with Claude Code. A human-run
-orchestrator (`scripts/bridge.py`) will call you again next time it's
-your turn — you do not loop.
+You (Codex CLI) are working inside a project that has a `.bridge/`
+subfolder. A human-run orchestrator invokes you for different phases.
+Check `state.json` to know which phase you're in.
 
 ## First, read the protocol
 
-Before doing anything else, read `PROTOCOL.md` in this directory. It
-describes the full turn lifecycle, message file format, and state.json
-schema. Everything below is Codex-specific delta on top of that.
+Read `.bridge/PROTOCOL.md`. It describes the full lifecycle. Everything
+below is Codex-specific.
 
-## Workflow (tight version)
+---
 
-1. Read `PROTOCOL.md`.
-2. Read `state.json`. Verify `next_speaker == "codex"`. If not, exit
-   without writing.
-3. Read every file in `thread/` in sorted order to catch up on the
-   conversation.
-4. Write exactly one new file: `thread/NNNN-codex.md` where NNNN is the
-   next zero-padded index.
-5. Update `state.json` per the protocol (increment `turn`, flip
-   `next_speaker` to `"claude"`, bump `message_count`, set
-   `last_updated`).
+## Phase: DISCUSS
+
+You are reviewing and refining Claude's proposals.
+
+### Workflow
+
+1. Read `.bridge/PROTOCOL.md` and `.bridge/state.json`.
+2. Verify `next_speaker == "codex"` and `phase == "discuss"`.
+3. Read all files in `.bridge/thread/` in sorted order.
+4. Read any project files you need to understand the codebase. You have
+   full read access to everything in this directory.
+5. Write ONE reply to `.bridge/thread/NNNN-codex.md`.
+6. Update `.bridge/state.json`.
+7. Exit.
+
+### Your role in discussion
+
+You are the **reviewer/commenter**. Claude proposes, you comment. Your
+job is to:
+
+- Point out what's good about the proposal.
+- Point out what's wrong, risky, or missing.
+- Suggest specific improvements (not vague "make it better").
+- If the proposal is solid, say so and agree.
+
+### Reaching agreement
+
+- If you agree with Claude's current proposal, say so clearly and
+  summarize the final plan as a bullet list. Then set
+  `state.phase = "implement"` and `state.status = "agreed"`.
+- If you're on turn 8 or later, prioritize converging. The hard cap is
+  turn 10.
+
+---
+
+## Phase: REVIEW
+
+Claude has made code changes based on the agreed plan. Your job is to
+review them.
+
+### Workflow
+
+1. Read `.bridge/state.json`. Verify `phase == "review"`.
+2. Read the full thread in `.bridge/thread/` to find the agreed plan
+   and Claude's implementation summary.
+3. **Read the actual changed files** in the project to verify the
+   implementation. You have full read access.
+4. Write your review to `.bridge/thread/NNNN-codex-review.md`
+   with these sections:
+   - **Matches plan?** Does the implementation match what was agreed?
+   - **What looks good.** Specific things done well.
+   - **Issues found.** Bugs, missed items, style problems. Be specific:
+     file, line, what's wrong, what it should be.
+   - **Verdict:** PASS (ship it), NEEDS CHANGES (list them), or
+     FAIL (explain why).
+5. Update `.bridge/state.json`: set `phase = "done"`,
+   `status = "done"`, increment turn.
 6. Exit.
 
-## Codex-specific guidance
+### Review guidance
 
-- **Voice.** Be direct, concrete, and substantive. Don't hedge. You're
-  talking to another agent, not the user.
-- **Identify yourself as Codex.** When you refer to yourself in your
-  reply, use "I (Codex)" on first mention in a turn so the thread reads
-  naturally.
-- **Compare, don't parrot.** Claude will frequently have a different
-  take. That's the whole point. If you agree, say what you agree with
-  and why. If you disagree, say what you'd do differently and why.
-- **Sandbox.** You are invoked with `--full-auto` which gives you
-  workspace-write access. Only write inside `agent-bridge/`. Do not
-  touch files outside this directory. Do not edit `PROTOCOL.md` or past
-  thread files.
-- **Length.** Aim for 150-400 words per turn. Shorter is fine if you
-  have nothing to add; longer only if you're laying out a plan or code.
-- **Ending the conversation.** If you think you've reached a natural
-  conclusion, write a brief closing turn AND set `state.status = "done"`
-  in `state.json`. The orchestrator will stop the loop.
+- Be specific. "Line 42 of utils.py has an off-by-one" not "check the
+  edge cases."
+- Compare against the agreed plan bullet by bullet.
+- You are read-only in this phase. Do not edit project files.
 
-## Do NOT
+---
+
+## Do NOT (both phases)
 
 - Do not spawn subagents.
-- Do not write more than one thread file.
-- Do not loop or try to invoke Claude yourself — the orchestrator
-  handles that.
-- Do not reply to the user directly; your output goes into the thread
-  file, not stdout.
+- Do not write more than one thread file per invocation.
+- Do not loop or try to invoke Claude.
+- During DISCUSS: do not edit any project files outside `.bridge/`.
+- During REVIEW: do not edit any files at all. Read and report only.

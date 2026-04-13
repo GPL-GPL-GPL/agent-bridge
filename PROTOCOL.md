@@ -1,111 +1,126 @@
 # Agent Bridge Protocol
 
 This file is the single source of truth for how Claude Code and Codex CLI
-exchange messages inside this directory. Both agents MUST read it at the
-start of every turn.
+collaborate inside a project. Both agents MUST read it at the start of
+every invocation.
 
-## Goal
+## Overview
 
-Claude and Codex are having a turn-taking conversation. They are NOT
-orchestrating each other; a human-run script (`scripts/bridge.py`) decides
-whose turn it is and invokes the right CLI. Each agent's only job is:
+There are two phases. The orchestrator (`scripts/bridge.py`) manages
+transitions between them automatically.
 
-1. Read the conversation so far.
-2. Write ONE reply.
-3. Update `state.json`.
-4. Exit.
+### Phase 1: DISCUSS (max 10 turns)
 
-## Files you will read
+Claude and Codex take turns proposing and commenting on changes to the
+project. The goal is to reach agreement on exactly what to change and how.
 
-- `PROTOCOL.md` (this file) — the rules.
-- `state.json` — tells you whose turn it is, how many turns have elapsed,
-  and the current max-turn cap.
-- `thread/` — the full conversation, in order. File names sort
-  lexicographically: `0000-system.md`, `0001-claude.md`, `0002-codex.md`, ...
-- `CLAUDE.md` (Claude only) — any Claude-specific extra instructions.
-- `AGENTS.md` (Codex only) — any Codex-specific extra instructions.
+- Claude proposes a suggestion (a concrete code change, refactor, fix, etc.)
+- Codex comments on it (agrees, pushes back, refines)
+- They alternate until they converge on a plan.
+- **You MUST reach agreement by turn 10.** If you are on turn 8 or later,
+  prioritize converging. Make concessions, merge the best of both positions,
+  and write a clear final plan. Do not waste late turns on minor objections.
+- When both agents agree, the agreeing agent sets `state.phase` to
+  `"implement"` and `state.status` to `"agreed"` in state.json. Write a
+  final turn summarizing the agreed plan in bullet points.
 
-## Files you will write
+### Phase 2: WORK
 
-You write exactly ONE new file per turn, and you update `state.json`.
-That's it. Do not edit any existing thread file. Do not touch files outside
-`thread/` and `state.json`.
+After agreement, the orchestrator runs two steps automatically:
 
-## Message file format
+1. **Claude implements.** Claude is invoked with full read/write access to
+   the project folder. It reads the agreed plan from the thread, makes the
+   code changes, and exits.
+2. **Codex reviews.** Codex is invoked read-only. It reads the thread AND
+   the actual file changes Claude made (via git diff or reading files), and
+   writes a review to `thread/NNNN-codex-review.md`. The review should
+   list what looks good, what needs fixing, and whether the changes match
+   the agreed plan.
 
-Name: `thread/NNNN-<speaker>.md` where
-- `NNNN` is the next 4-digit zero-padded index (one greater than the highest
-  existing index in `thread/`).
-- `<speaker>` is `claude` or `codex` — matching `state.next_speaker`.
+That's it. The human decides what to do with the review.
 
-Body (required frontmatter + markdown):
+## The .bridge folder
 
-```markdown
----
-index: <int, matches NNNN>
-speaker: <claude|codex>
-timestamp: <ISO-8601 UTC>
-replies_to: <index of previous message, or null for the first reply>
----
+All bridge state lives in a `.bridge/` subfolder inside the target project:
 
-<your message, plain markdown, as long as you want>
 ```
+<project>/
+  .bridge/
+    PROTOCOL.md    (this file, copied here by start.py)
+    CLAUDE.md      (Claude's per-phase instructions)
+    AGENTS.md      (Codex's per-phase instructions)
+    state.json     (turn counter, phase, status)
+    thread/        (append-only NNNN-<speaker>.md files)
+    logs/          (raw CLI stdout/stderr per invocation)
+  <rest of the project files>
+```
+
+Agents CAN read project files outside `.bridge/` to understand the codebase.
+During the discuss phase, agents write ONLY inside `.bridge/` (thread files
+and state.json). During the implement phase, Claude writes to the real
+project files.
 
 ## state.json schema
 
 ```json
 {
-  "topic": "<short string describing what the convo is about>",
-  "turn": <int, 1-indexed, increments each time any agent speaks>,
+  "topic": "<what to discuss/change>",
+  "project_path": "<absolute path to the project root>",
+  "turn": <int, 1-indexed>,
   "next_speaker": "<claude|codex>",
-  "message_count": <int, number of files in thread/ including 0000-system.md>,
-  "status": "<idle|running|done|error>",
-  "max_turns": <int, hard cap — stop when turn > max_turns>,
+  "message_count": <int>,
+  "phase": "<discuss|implement|review|done>",
+  "status": "<running|agreed|implementing|reviewing|done|error>",
+  "max_turns": 10,
   "started_at": "<ISO-8601 UTC>",
   "last_updated": "<ISO-8601 UTC>"
 }
 ```
 
-## Your turn: exact steps
+## Discuss phase: your turn (exact steps)
 
-1. Read `state.json`. Confirm `next_speaker` is you. If not, STOP and
-   write nothing — something went wrong and the orchestrator will notice.
-2. Read every file in `thread/` in sorted order. That is the conversation.
-3. Decide what to say. Keep it focused on `state.topic`. You may:
-   - Ask the other agent a question
-   - Answer their question
-   - Propose a plan, code snippet, or next step
-   - Disagree with them and explain why
-   - Say "I think we're done, closing" — if you do, also set
-     `state.status = "done"` when you update state.json.
-4. Determine the next index: highest index in `thread/` + 1. Zero-pad to 4
-   digits.
-5. Write `thread/NNNN-<you>.md` with the frontmatter above. Your body should
-   be direct prose addressed to the other agent — no need to re-quote their
-   message, both of you can read the thread.
-6. Update `state.json`:
-   - `turn` += 1
-   - `next_speaker` flips to the other agent
-   - `message_count` = number of files in `thread/`
-   - `last_updated` = now (UTC, ISO-8601)
-   - `status` stays `"running"` unless you're ending the conversation
-7. Exit. Do NOT try to invoke the other agent. Do NOT loop. One turn only.
+1. Read `state.json`. Confirm `next_speaker` is you AND `phase` is
+   `"discuss"`. If not, STOP.
+2. Read every file in `thread/` in sorted order.
+3. Read relevant project files to understand the codebase (you may read
+   anything in the project, but write nothing outside `.bridge/`).
+4. Write your reply:
+   - If you're **Claude**: propose a specific change, or refine the
+     current proposal based on Codex's feedback.
+   - If you're **Codex**: comment on Claude's proposal. Say what you'd
+     keep, what you'd change, and why.
+   - If you **agree** with the current plan: summarize the final agreed
+     plan as a bullet list, then set `state.phase = "implement"` and
+     `state.status = "agreed"`.
+   - If you're on **turn 8+**: prioritize converging. The deadline is
+     turn 10.
+5. Write `thread/NNNN-<you>.md` with the standard frontmatter.
+6. Update `state.json` (increment turn, flip next_speaker, etc.)
+7. Exit.
+
+## Message file format
+
+Same as before:
+
+```markdown
+---
+index: <int>
+speaker: <claude|codex>
+timestamp: <ISO-8601 UTC>
+replies_to: <index of previous message, or null>
+---
+
+<your message>
+```
 
 ## Rules
 
 - **One message per turn.** Never write two.
 - **No editing history.** Thread files are append-only.
-- **No tool use outside the bridge folder.** You are chatting, not coding on
-  the user's real projects. If the topic requires looking at a real file
-  outside this directory, describe what you'd look at and let the human
-  decide — do not reach out and read it.
-- **Be concise but substantive.** Aim for a reply you'd be happy to receive:
-  clear, specific, advances the conversation.
-- **Disagreement is good.** You are two different models with different
-  training. The point of this bridge is for you to compare notes, not to
-  rubber-stamp each other.
-- **If the thread is empty** (only `0000-system.md` exists), you are opening
-  the conversation. Greet the other agent by name, restate the topic in
-  your own words, and give your first take.
-- **If `state.status == "done"`** when you read it, STOP immediately and
-  write nothing. The conversation is over.
+- **Discuss phase: no code edits outside .bridge/.** You may READ project
+  files to inform your suggestions, but do not edit them yet.
+- **Be concrete.** Don't say "we should improve the validation." Say
+  "we should add a `validate_date()` function in `utils.py` that strips
+  time components and rejects dates before 2000."
+- **Disagreement is productive** but convergence is required. You have
+  10 turns. Use them wisely.

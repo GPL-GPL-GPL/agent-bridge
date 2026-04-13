@@ -1,12 +1,15 @@
 """
-start.py - Begin a new agent-bridge conversation.
+start.py - Begin a new agent-bridge session inside a project.
 
 Usage:
-    python scripts/start.py "topic string here" [--first claude|codex] [--max-turns N]
+    python scripts/start.py "topic" --project C:/Users/gabeb/projects/my-app
+    python scripts/start.py "topic" --project C:/Users/gabeb/projects/my-app --first codex
+    python scripts/start.py "topic" --project C:/Users/gabeb/projects/my-app --max-turns 6
 
-This wipes any prior thread/ and logs/ content, resets state.json, and
-writes thread/0000-system.md with the topic. Then you run bridge.py to
-actually start the conversation.
+Creates a .bridge/ subfolder inside the target project with:
+  - state.json, thread/, logs/
+  - Copies of PROTOCOL.md, CLAUDE.md, AGENTS.md from agent-bridge/
+Then you run bridge.py to start the discussion.
 """
 
 from __future__ import annotations
@@ -16,14 +19,12 @@ import json
 import logging
 import shutil
 import sys
+import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-BRIDGE_ROOT = SCRIPT_DIR.parent
-STATE_FILE = BRIDGE_ROOT / "state.json"
-THREAD_DIR = BRIDGE_ROOT / "thread"
-LOGS_DIR = BRIDGE_ROOT / "logs"
+AGENT_BRIDGE_ROOT = SCRIPT_DIR.parent
 
 logging.basicConfig(
     level=logging.INFO,
@@ -34,8 +35,13 @@ log = logging.getLogger("start")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Start a new agent-bridge conversation")
-    parser.add_argument("topic", help="what the two agents will talk about")
+    parser = argparse.ArgumentParser(description="Start a new agent-bridge session")
+    parser.add_argument("topic", help="what the two agents will discuss/change")
+    parser.add_argument(
+        "--project",
+        required=True,
+        help="absolute path to the target project folder (must exist)",
+    )
     parser.add_argument(
         "--first",
         choices=["claude", "codex"],
@@ -46,7 +52,7 @@ def main() -> int:
         "--max-turns",
         type=int,
         default=10,
-        help="hard cap on total turns (default: 10)",
+        help="hard cap on discussion turns (default: 10)",
     )
     parser.add_argument(
         "--keep-logs",
@@ -55,17 +61,54 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    # Wipe thread/
-    if THREAD_DIR.exists():
-        log.info("Clearing old thread/ (%d files)", len(list(THREAD_DIR.iterdir())))
-        shutil.rmtree(THREAD_DIR)
-    THREAD_DIR.mkdir(parents=True)
+    project_path = Path(args.project).resolve()
+    if not project_path.is_dir():
+        log.error("Project path does not exist: %s", project_path)
+        return 1
 
-    # Wipe logs/ unless kept
-    if LOGS_DIR.exists() and not args.keep_logs:
-        log.info("Clearing old logs/")
-        shutil.rmtree(LOGS_DIR)
-    LOGS_DIR.mkdir(exist_ok=True)
+    bridge_dir = project_path / ".bridge"
+    thread_dir = bridge_dir / "thread"
+    logs_dir = bridge_dir / "logs"
+
+    # Wipe prior .bridge/thread/ and .bridge/logs/
+    if thread_dir.exists():
+        log.info("Clearing old .bridge/thread/ (%d files)", len(list(thread_dir.iterdir())))
+        shutil.rmtree(thread_dir)
+    thread_dir.mkdir(parents=True, exist_ok=True)
+
+    if logs_dir.exists() and not args.keep_logs:
+        log.info("Clearing old .bridge/logs/")
+        shutil.rmtree(logs_dir)
+    logs_dir.mkdir(parents=True, exist_ok=True)
+
+    # Copy protocol files from agent-bridge/ into .bridge/
+    for fname in ("PROTOCOL.md", "CLAUDE.md", "AGENTS.md"):
+        src = AGENT_BRIDGE_ROOT / fname
+        dst = bridge_dir / fname
+        if src.exists():
+            shutil.copy2(src, dst)
+            log.info("Copied %s -> .bridge/%s", fname, fname)
+        else:
+            log.warning("Missing %s in agent-bridge root, skipping copy", fname)
+
+    # Add .bridge/ to .gitignore if not already there
+    gitignore = project_path / ".gitignore"
+    bridge_pattern = ".bridge/"
+    try:
+        if gitignore.exists():
+            content = gitignore.read_text(encoding="utf-8")
+            if bridge_pattern not in content:
+                with gitignore.open("a", encoding="utf-8") as f:
+                    f.write(f"\n# Agent bridge working directory\n{bridge_pattern}\n")
+                log.info("Added .bridge/ to .gitignore")
+        else:
+            gitignore.write_text(
+                f"# Agent bridge working directory\n{bridge_pattern}\n",
+                encoding="utf-8",
+            )
+            log.info("Created .gitignore with .bridge/")
+    except Exception:
+        log.warning("Could not update .gitignore:\n%s", traceback.format_exc())
 
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -77,37 +120,51 @@ timestamp: {now_iso}
 replies_to: null
 ---
 
-# Conversation topic
+# Topic
 
 {args.topic}
 
-This thread is a turn-taking conversation between Claude Code and Codex
-CLI. Each agent reads this file (and every subsequent thread file) when
-invoked, writes exactly one reply, then exits. A human-run orchestrator
-flips turns. Max turns: {args.max_turns}. First speaker: {args.first}.
-"""
-    (THREAD_DIR / "0000-system.md").write_text(system_msg, encoding="utf-8")
+# Context
 
-    # Reset state.json
+Project path: {project_path}
+
+This is a two-phase conversation between Claude Code and Codex CLI.
+
+**Phase 1 (DISCUSS):** Claude proposes changes, Codex comments. They
+alternate for up to {args.max_turns} turns and must agree by then.
+
+**Phase 2 (WORK):** Claude implements the agreed plan. Codex reviews
+the implementation.
+
+First speaker: {args.first}. Read PROTOCOL.md for full rules.
+"""
+    (thread_dir / "0000-system.md").write_text(system_msg, encoding="utf-8")
+
+    # Write state.json
     state = {
         "topic": args.topic,
+        "project_path": str(project_path),
         "turn": 0,
         "next_speaker": args.first,
         "message_count": 1,
+        "phase": "discuss",
         "status": "running",
         "max_turns": args.max_turns,
         "started_at": now_iso,
         "last_updated": now_iso,
     }
-    with STATE_FILE.open("w", encoding="utf-8") as f:
+    state_file = bridge_dir / "state.json"
+    with state_file.open("w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
         f.write("\n")
 
-    log.info("Initialized conversation.")
+    log.info("Initialized agent-bridge session.")
+    log.info("  project:     %s", project_path)
+    log.info("  bridge dir:  %s", bridge_dir)
     log.info("  topic:       %s", args.topic)
     log.info("  first:       %s", args.first)
     log.info("  max_turns:   %d", args.max_turns)
-    log.info("Now run: python scripts/bridge.py")
+    log.info("Now run: python scripts/bridge.py --project %s", project_path)
     return 0
 
 

@@ -1,22 +1,18 @@
 """
-bridge.py - Agent Bridge orchestrator
+bridge.py - Agent Bridge orchestrator (two-phase: discuss then work)
 
-Runs a turn-taking conversation between Claude Code and Codex CLI by
-invoking each in headless mode, letting them read/write files in the
-agent-bridge directory, and flipping turns until max_turns is reached or
-one side sets state.status to "done".
+Phase 1 (DISCUSS): Alternates Claude and Codex for up to max_turns. Each
+agent reads the thread + project files, writes one reply. They must agree
+by the last turn. When they agree, state.phase flips to "implement".
+
+Phase 2 (WORK):
+  Step A: Claude implements the agreed plan (full write access).
+  Step B: Codex reviews the implementation (read-only).
 
 Usage:
-    python scripts/bridge.py                 # run until done or max_turns
-    python scripts/bridge.py --turns 4       # run at most 4 more turns
-    python scripts/bridge.py --dry-run       # print what would happen, no invocation
-
-The orchestrator is deliberately dumb:
-  - It does not inject conversation history into the prompt. Each agent
-    reads the thread directly from disk.
-  - It does not judge message quality. It only verifies that a new thread
-    file appeared and state.json was flipped correctly.
-  - It logs every raw invocation to logs/ so you can debug quirks.
+    python scripts/bridge.py --project C:/Users/gabeb/projects/my-app
+    python scripts/bridge.py --project C:/Users/gabeb/projects/my-app --turns 4
+    python scripts/bridge.py --project C:/Users/gabeb/projects/my-app --dry-run
 """
 
 from __future__ import annotations
@@ -24,7 +20,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import shutil
 import subprocess
 import sys
@@ -33,15 +28,7 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-# --------------------------------------------------------------------------
-# Paths
-# --------------------------------------------------------------------------
 SCRIPT_DIR = Path(__file__).resolve().parent
-BRIDGE_ROOT = SCRIPT_DIR.parent
-STATE_FILE = BRIDGE_ROOT / "state.json"
-THREAD_DIR = BRIDGE_ROOT / "thread"
-LOGS_DIR = BRIDGE_ROOT / "logs"
-PROMPTS_DIR = BRIDGE_ROOT / "prompts"
 
 # --------------------------------------------------------------------------
 # Logging
@@ -55,29 +42,44 @@ log = logging.getLogger("bridge")
 
 
 # --------------------------------------------------------------------------
+# Path helpers (derived from --project)
+# --------------------------------------------------------------------------
+def get_paths(project_path: Path) -> dict:
+    bridge = project_path / ".bridge"
+    return {
+        "project": project_path,
+        "bridge": bridge,
+        "state": bridge / "state.json",
+        "thread": bridge / "thread",
+        "logs": bridge / "logs",
+    }
+
+
+# --------------------------------------------------------------------------
 # State helpers
 # --------------------------------------------------------------------------
-def read_state() -> dict:
-    with STATE_FILE.open("r", encoding="utf-8") as f:
+def read_state(paths: dict) -> dict:
+    with paths["state"].open("r", encoding="utf-8") as f:
         return json.load(f)
 
 
-def write_state(state: dict) -> None:
+def write_state(paths: dict, state: dict) -> None:
     state["last_updated"] = datetime.now(timezone.utc).isoformat()
-    with STATE_FILE.open("w", encoding="utf-8") as f:
+    with paths["state"].open("w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
         f.write("\n")
 
 
-def thread_files() -> list[Path]:
-    return sorted(p for p in THREAD_DIR.iterdir() if p.is_file() and p.suffix == ".md")
+def thread_files(paths: dict) -> list[Path]:
+    return sorted(
+        p for p in paths["thread"].iterdir() if p.is_file() and p.suffix == ".md"
+    )
 
 
-def highest_index() -> int:
-    files = thread_files()
+def highest_index(paths: dict) -> int:
+    files = thread_files(paths)
     if not files:
         return -1
-    # Filenames are NNNN-<speaker>.md — extract the int prefix.
     return max(int(p.name.split("-", 1)[0]) for p in files)
 
 
@@ -85,12 +87,9 @@ def highest_index() -> int:
 # CLI discovery
 # --------------------------------------------------------------------------
 def find_cli(name: str) -> str | None:
-    """Return full path to the given CLI, or None if not installed."""
-    # shutil.which handles .cmd/.exe on Windows automatically.
     found = shutil.which(name)
     if found:
         return found
-    # Fallback for Windows where .cmd may not be resolved without the suffix.
     for suffix in (".cmd", ".exe", ".bat"):
         found = shutil.which(name + suffix)
         if found:
@@ -101,71 +100,56 @@ def find_cli(name: str) -> str | None:
 # --------------------------------------------------------------------------
 # Agent invocation
 # --------------------------------------------------------------------------
-def run_claude_turn(prompt: str, turn_index: int) -> subprocess.CompletedProcess:
-    """Invoke Claude Code headless for one turn inside the bridge dir."""
+def run_claude(prompt: str, project_path: Path, paths: dict,
+               turn_index: int, label: str,
+               permission_mode: str = "acceptEdits") -> subprocess.CompletedProcess:
     claude = find_cli("claude")
     if claude is None:
-        raise RuntimeError(
-            "claude CLI not found on PATH. Install Claude Code first: "
-            "https://code.claude.com/docs/en/setup"
-        )
-    cmd = [
-        claude,
-        "-p",
-        prompt,
-        "--permission-mode",
-        "acceptEdits",
-    ]
-    log.info("Invoking Claude (turn %d): %s", turn_index, " ".join(cmd[:3]) + " ...")
-    return _run_cli(cmd, turn_index, speaker="claude")
+        raise RuntimeError("claude CLI not found on PATH")
+    cmd = [claude, "-p", prompt, "--permission-mode", permission_mode]
+    log.info("Invoking Claude (%s, turn %d) ...", label, turn_index)
+    return _run_cli(cmd, project_path, paths, turn_index, speaker="claude", label=label)
 
 
-def run_codex_turn(prompt: str, turn_index: int) -> subprocess.CompletedProcess:
-    """Invoke Codex CLI headless for one turn inside the bridge dir."""
+def run_codex(prompt: str, project_path: Path, paths: dict,
+              turn_index: int, label: str,
+              sandbox: str = "read-only") -> subprocess.CompletedProcess:
     codex = find_cli("codex")
     if codex is None:
-        raise RuntimeError(
-            "codex CLI not found on PATH. Install Codex CLI first: "
-            "npm install -g @openai/codex  (or see "
-            "https://developers.openai.com/codex/)"
-        )
-    cmd = [
-        codex,
-        "exec",
-        "--full-auto",
-        "--skip-git-repo-check",
-        prompt,
-    ]
-    log.info("Invoking Codex (turn %d): %s", turn_index, " ".join(cmd[:3]) + " ...")
-    return _run_cli(cmd, turn_index, speaker="codex")
+        raise RuntimeError("codex CLI not found on PATH")
+    cmd = [codex, "exec", "--full-auto", "--skip-git-repo-check"]
+    if sandbox:
+        cmd.extend(["--sandbox", sandbox])
+    cmd.append(prompt)
+    log.info("Invoking Codex (%s, turn %d) ...", label, turn_index)
+    return _run_cli(cmd, project_path, paths, turn_index, speaker="codex", label=label)
 
 
-def _run_cli(cmd: list[str], turn_index: int, speaker: str) -> subprocess.CompletedProcess:
-    """Run a CLI command with the bridge root as CWD and log raw output."""
-    LOGS_DIR.mkdir(exist_ok=True)
+def _run_cli(cmd: list[str], project_path: Path, paths: dict,
+             turn_index: int, speaker: str, label: str) -> subprocess.CompletedProcess:
+    paths["logs"].mkdir(exist_ok=True)
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    log_path = LOGS_DIR / f"{ts}-turn{turn_index:04d}-{speaker}.log"
+    log_path = paths["logs"] / f"{ts}-turn{turn_index:04d}-{speaker}-{label}.log"
 
     start = time.monotonic()
     try:
         proc = subprocess.run(
             cmd,
-            cwd=str(BRIDGE_ROOT),
+            cwd=str(project_path),
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=60 * 10,  # 10 min hard cap per turn
+            timeout=60 * 10,
         )
     except subprocess.TimeoutExpired:
-        log.error("Turn %d (%s) timed out after 10 minutes", turn_index, speaker)
+        log.error("Turn %d (%s/%s) timed out after 10 minutes", turn_index, speaker, label)
         raise
     elapsed = time.monotonic() - start
 
-    # Dump raw stdout+stderr for postmortem.
     with log_path.open("w", encoding="utf-8") as f:
         f.write(f"# CMD: {cmd}\n")
-        f.write(f"# CWD: {BRIDGE_ROOT}\n")
+        f.write(f"# CWD: {project_path}\n")
         f.write(f"# RETURNCODE: {proc.returncode}\n")
         f.write(f"# ELAPSED_SEC: {elapsed:.1f}\n")
         f.write("\n# ===== STDOUT =====\n")
@@ -174,12 +158,8 @@ def _run_cli(cmd: list[str], turn_index: int, speaker: str) -> subprocess.Comple
         f.write(proc.stderr or "")
 
     log.info(
-        "Turn %d (%s) finished rc=%d in %.1fs; log: %s",
-        turn_index,
-        speaker,
-        proc.returncode,
-        elapsed,
-        log_path.name,
+        "Turn %d (%s/%s) finished rc=%d in %.1fs; log: %s",
+        turn_index, speaker, label, proc.returncode, elapsed, log_path.name,
     )
     if proc.returncode != 0:
         log.error("Non-zero exit from %s. stderr tail:\n%s",
@@ -188,152 +168,285 @@ def _run_cli(cmd: list[str], turn_index: int, speaker: str) -> subprocess.Comple
 
 
 # --------------------------------------------------------------------------
-# Turn verification
+# Turn verification (discuss phase)
 # --------------------------------------------------------------------------
-def verify_turn(before_state: dict, before_index: int, expected_speaker: str) -> tuple[bool, str]:
-    """Confirm that after an agent turn:
-      - a new file appeared in thread/ with a higher index and the right speaker
-      - state.json flipped next_speaker and incremented turn
-    Returns (ok, reason).
-    """
-    after_state = read_state()
-    after_index = highest_index()
+def verify_discuss_turn(paths: dict, before_state: dict,
+                        before_index: int, expected_speaker: str) -> tuple[bool, str]:
+    after_state = read_state(paths)
+    after_index = highest_index(paths)
 
     if after_index <= before_index:
         return False, f"no new thread file appeared (index still {after_index})"
 
-    newest = max(thread_files(), key=lambda p: int(p.name.split("-", 1)[0]))
-    if f"-{expected_speaker}." not in newest.name:
+    newest = max(thread_files(paths), key=lambda p: int(p.name.split("-", 1)[0]))
+    if f"-{expected_speaker}" not in newest.name:
         return False, f"newest file {newest.name} not tagged {expected_speaker}"
 
     if after_state.get("turn", 0) != before_state.get("turn", 0) + 1:
         return False, (
-            f"state.turn did not increment by 1 "
+            f"state.turn did not increment "
             f"(before={before_state.get('turn')}, after={after_state.get('turn')})"
         )
-
-    if after_state.get("next_speaker") == expected_speaker:
-        return False, f"state.next_speaker is still {expected_speaker}, should have flipped"
 
     return True, "ok"
 
 
 # --------------------------------------------------------------------------
-# Main loop
+# Prompts
+# --------------------------------------------------------------------------
+DISCUSS_CLAUDE = """It is your turn in the agent-bridge discussion with Codex.
+
+You are in the DISCUSS phase. Read .bridge/PROTOCOL.md, .bridge/CLAUDE.md, .bridge/state.json, and every file in .bridge/thread/ (sorted order). Also read any project files you need to understand the codebase.
+
+Then write exactly ONE new file .bridge/thread/NNNN-claude.md with the required frontmatter, and update .bridge/state.json per the protocol. Propose a specific, concrete change to the project. If Codex already agreed or you agree with their position, summarize the final plan as bullets and set phase to "implement" and status to "agreed".
+
+Do not edit project files. Do not spawn subagents. Do not loop. One turn only, then exit."""
+
+DISCUSS_CODEX = """It is your turn in the agent-bridge discussion with Claude.
+
+You are in the DISCUSS phase. Read .bridge/PROTOCOL.md, .bridge/AGENTS.md, .bridge/state.json, and every file in .bridge/thread/ (sorted order). Also read any project files you need to understand the codebase.
+
+Then write exactly ONE new file .bridge/thread/NNNN-codex.md with the required frontmatter, and update .bridge/state.json per the protocol. Comment on Claude's proposal: what's good, what's wrong, what you'd change. If you agree, summarize the plan as bullets and set phase to "implement" and status to "agreed".
+
+Do not edit project files. Do not spawn subagents. Do not loop. One turn only, then exit."""
+
+IMPLEMENT_CLAUDE = """The discussion phase is over. You and Codex agreed on a plan.
+
+You are in the IMPLEMENT phase. Read .bridge/PROTOCOL.md, .bridge/CLAUDE.md, .bridge/state.json, and every file in .bridge/thread/ to find the agreed plan (the last discuss-phase message with the bullet list).
+
+Now make the agreed code changes to the actual project files. You have full read/write access. Follow the plan precisely -- do not add extras, do not skip items.
+
+When done, write a summary of what you changed to .bridge/thread/NNNN-claude-implement.md. Then update .bridge/state.json: set phase to "review", status to "reviewing", increment turn, set next_speaker to "codex".
+
+Do not spawn subagents. Do not loop. Implement, summarize, update state, then exit."""
+
+REVIEW_CODEX = """Claude has implemented changes based on the agreed plan. Your job is to review.
+
+You are in the REVIEW phase. Read .bridge/PROTOCOL.md, .bridge/AGENTS.md, .bridge/state.json, and every file in .bridge/thread/. Find the agreed plan and Claude's implementation summary.
+
+Now read the actual changed project files and verify the implementation. Write your review to .bridge/thread/NNNN-codex-review.md with these sections:
+- Matches plan? (does the implementation match what was agreed?)
+- What looks good (specific things done well)
+- Issues found (bugs, missed items, file/line/what's wrong)
+- Verdict: PASS, NEEDS CHANGES (list them), or FAIL (explain)
+
+Then update .bridge/state.json: set phase to "done", status to "done", increment turn.
+
+You are READ-ONLY. Do not edit project files. Do not spawn subagents. Review, write findings, update state, then exit."""
+
+
+# --------------------------------------------------------------------------
+# Main
 # --------------------------------------------------------------------------
 def main() -> int:
     parser = argparse.ArgumentParser(description="Agent Bridge orchestrator")
     parser.add_argument(
-        "--turns",
-        type=int,
-        default=None,
-        help="max turns to run in this invocation (default: use state.max_turns)",
+        "--project", required=True,
+        help="absolute path to the target project",
     )
     parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="print what would happen, do not invoke any CLI",
+        "--turns", type=int, default=None,
+        help="max discuss turns to run in this invocation",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="print what would happen, no CLI invocations",
     )
     args = parser.parse_args()
 
-    log.info("Bridge root: %s", BRIDGE_ROOT)
+    project_path = Path(args.project).resolve()
+    paths = get_paths(project_path)
 
-    try:
-        state = read_state()
-    except FileNotFoundError:
-        log.error("state.json missing. Run scripts/start.py <topic> to initialize.")
+    if not paths["state"].exists():
+        log.error("No .bridge/state.json. Run start.py --project %s first.", project_path)
         return 2
 
-    if state.get("status") == "done":
-        log.info("Conversation is already marked done. Nothing to do.")
+    state = read_state(paths)
+    log.info("Project: %s", project_path)
+    log.info("Phase: %s | Status: %s | Turn: %d/%d",
+             state.get("phase"), state.get("status"),
+             state.get("turn", 0), state.get("max_turns", 10))
+
+    # ---- DISCUSS PHASE ----
+    if state.get("phase") == "discuss":
+        return _run_discuss(paths, project_path, state, args)
+
+    # ---- IMPLEMENT PHASE ----
+    if state.get("phase") == "implement":
+        return _run_implement(paths, project_path, state, args)
+
+    # ---- REVIEW PHASE ----
+    if state.get("phase") == "review":
+        return _run_review(paths, project_path, state, args)
+
+    if state.get("phase") == "done":
+        log.info("Session is done. Run show.py to read the thread.")
         return 0
 
-    if state.get("status") == "idle":
-        log.error("Conversation is idle. Run scripts/start.py <topic> first.")
-        return 2
+    log.error("Unknown phase: %s", state.get("phase"))
+    return 3
 
-    claude_tmpl = (PROMPTS_DIR / "claude_turn.md").read_text(encoding="utf-8")
-    codex_tmpl = (PROMPTS_DIR / "codex_turn.md").read_text(encoding="utf-8")
 
+def _run_discuss(paths, project_path, state, args) -> int:
     hard_cap = state.get("max_turns", 10)
     budget = args.turns if args.turns is not None else hard_cap
-    turns_run_here = 0
+    turns_run = 0
 
     while True:
-        state = read_state()
-        if state.get("status") == "done":
-            log.info("Conversation marked done by agent. Stopping.")
+        state = read_state(paths)
+
+        if state.get("status") == "agreed" or state.get("phase") != "discuss":
+            log.info("Agents reached agreement. Moving to implement phase.")
             break
+
         if state.get("turn", 0) >= hard_cap:
-            log.info("Hit max_turns cap (%d). Stopping.", hard_cap)
-            state["status"] = "done"
-            write_state(state)
+            log.info("Hit max_turns cap (%d) without agreement.", hard_cap)
+            # Force agreement on the last proposal
+            state["phase"] = "implement"
+            state["status"] = "agreed"
+            write_state(paths, state)
+            log.info("Forced phase to implement. Last proposal is the plan.")
             break
-        if turns_run_here >= budget:
-            log.info("Hit this-invocation budget (%d). Stopping.", budget)
-            break
+
+        if turns_run >= budget:
+            log.info("Hit this-invocation budget (%d). Pausing.", budget)
+            return 0
 
         speaker = state.get("next_speaker")
         if speaker not in ("claude", "codex"):
-            log.error("Invalid next_speaker in state.json: %r", speaker)
-            state["status"] = "error"
-            write_state(state)
+            log.error("Invalid next_speaker: %r", speaker)
             return 3
 
         before_state = dict(state)
-        before_index = highest_index()
+        before_index = highest_index(paths)
         turn_index = state.get("turn", 0) + 1
 
         if args.dry_run:
-            log.info("[DRY-RUN] would invoke %s for turn %d", speaker, turn_index)
-            turns_run_here += 1
-            # Fake a flip so dry-run doesn't loop forever.
+            log.info("[DRY-RUN] would invoke %s for discuss turn %d", speaker, turn_index)
             state["turn"] = turn_index
             state["next_speaker"] = "codex" if speaker == "claude" else "claude"
-            state["status"] = "running"
-            write_state(state)
+            write_state(paths, state)
+            turns_run += 1
             continue
 
         try:
             if speaker == "claude":
-                proc = run_claude_turn(claude_tmpl, turn_index)
+                proc = run_claude(DISCUSS_CLAUDE, project_path, paths, turn_index, "discuss")
             else:
-                proc = run_codex_turn(codex_tmpl, turn_index)
+                proc = run_codex(DISCUSS_CODEX, project_path, paths, turn_index, "discuss",
+                                 sandbox="read-only")
         except Exception:
-            log.error("Exception while invoking %s:\n%s", speaker, traceback.format_exc())
-            state = read_state()
+            log.error("Exception invoking %s:\n%s", speaker, traceback.format_exc())
+            state = read_state(paths)
             state["status"] = "error"
-            write_state(state)
+            write_state(paths, state)
             return 4
 
         if proc.returncode != 0:
-            log.error("Agent %s returned non-zero (%d). Aborting.", speaker, proc.returncode)
-            state = read_state()
+            log.error("%s returned non-zero (%d). Aborting.", speaker, proc.returncode)
+            state = read_state(paths)
             state["status"] = "error"
-            write_state(state)
+            write_state(paths, state)
             return 5
 
-        ok, reason = verify_turn(before_state, before_index, speaker)
+        ok, reason = verify_discuss_turn(paths, before_state, before_index, speaker)
         if not ok:
             log.error("Turn verification failed for %s: %s", speaker, reason)
-            log.error("The agent returned cleanly but did not follow the protocol. "
-                      "Check the latest log in %s", LOGS_DIR)
-            state = read_state()
+            state = read_state(paths)
             state["status"] = "error"
-            write_state(state)
+            write_state(paths, state)
             return 6
 
-        log.info("Turn %d (%s) verified. Flipping.", turn_index, speaker)
-        turns_run_here += 1
+        log.info("Discuss turn %d (%s) verified.", turn_index, speaker)
+        turns_run += 1
 
-    final_state = read_state()
-    log.info(
-        "Done. turns_run_this_invocation=%d total_turn=%d status=%s",
-        turns_run_here,
-        final_state.get("turn"),
-        final_state.get("status"),
-    )
-    log.info("Run `python scripts/show.py` to read the thread.")
+    # After discuss, continue to implement
+    state = read_state(paths)
+    if state.get("phase") == "implement":
+        return _run_implement(paths, project_path, state, args)
+    return 0
+
+
+def _run_implement(paths, project_path, state, args) -> int:
+    turn_index = state.get("turn", 0) + 1
+
+    if args.dry_run:
+        log.info("[DRY-RUN] would invoke Claude for implement phase (turn %d)", turn_index)
+        state["phase"] = "review"
+        state["status"] = "reviewing"
+        state["turn"] = turn_index
+        state["next_speaker"] = "codex"
+        write_state(paths, state)
+        return _run_review(paths, project_path, read_state(paths), args)
+
+    log.info("=== IMPLEMENT PHASE: Claude coding ===")
+    try:
+        proc = run_claude(IMPLEMENT_CLAUDE, project_path, paths, turn_index, "implement",
+                          permission_mode="acceptEdits")
+    except Exception:
+        log.error("Exception invoking Claude for implement:\n%s", traceback.format_exc())
+        state["status"] = "error"
+        write_state(paths, state)
+        return 4
+
+    if proc.returncode != 0:
+        log.error("Claude implement returned non-zero (%d).", proc.returncode)
+        state = read_state(paths)
+        state["status"] = "error"
+        write_state(paths, state)
+        return 5
+
+    log.info("Claude implementation complete. Moving to review.")
+    state = read_state(paths)
+
+    if state.get("phase") != "review":
+        log.warning("Claude did not set phase to review. Forcing it.")
+        state["phase"] = "review"
+        state["status"] = "reviewing"
+        state["next_speaker"] = "codex"
+        write_state(paths, state)
+
+    return _run_review(paths, project_path, read_state(paths), args)
+
+
+def _run_review(paths, project_path, state, args) -> int:
+    turn_index = state.get("turn", 0) + 1
+
+    if args.dry_run:
+        log.info("[DRY-RUN] would invoke Codex for review phase (turn %d)", turn_index)
+        state["phase"] = "done"
+        state["status"] = "done"
+        state["turn"] = turn_index
+        write_state(paths, state)
+        log.info("[DRY-RUN] Session complete.")
+        return 0
+
+    log.info("=== REVIEW PHASE: Codex reviewing ===")
+    try:
+        proc = run_codex(REVIEW_CODEX, project_path, paths, turn_index, "review",
+                         sandbox="read-only")
+    except Exception:
+        log.error("Exception invoking Codex for review:\n%s", traceback.format_exc())
+        state["status"] = "error"
+        write_state(paths, state)
+        return 4
+
+    if proc.returncode != 0:
+        log.error("Codex review returned non-zero (%d).", proc.returncode)
+        state = read_state(paths)
+        state["status"] = "error"
+        write_state(paths, state)
+        return 5
+
+    state = read_state(paths)
+    if state.get("phase") != "done":
+        state["phase"] = "done"
+        state["status"] = "done"
+        write_state(paths, state)
+
+    log.info("=== SESSION COMPLETE ===")
+    log.info("Run: python scripts/show.py --project %s", project_path)
+    log.info("Review is the last file in .bridge/thread/")
     return 0
 
 
