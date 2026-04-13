@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { readFile, readdir, stat } from 'node:fs/promises'
+import { readFile, readdir, stat, mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import { getLogger, logError } from './logger'
@@ -34,6 +34,39 @@ export async function listProjects(): Promise<ProjectEntry[]> {
   } catch (err) {
     logError('listProjects failed', err)
     return []
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Create a new project folder
+// ---------------------------------------------------------------------------
+export async function createProject(name: string): Promise<{ ok: boolean; error?: string; path?: string }> {
+  const log = getLogger()
+  // Sanitize: lowercase, replace spaces/special chars with hyphens
+  const safeName = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\-_]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+
+  if (!safeName || safeName.length < 2) {
+    return { ok: false, error: 'Project name must be at least 2 characters (letters, numbers, hyphens).' }
+  }
+
+  const fullPath = join(PROJECTS_DIR, safeName)
+
+  if (existsSync(fullPath)) {
+    return { ok: false, error: `Folder "${safeName}" already exists. Pick a different name or select it from the dropdown.` }
+  }
+
+  try {
+    await mkdir(fullPath, { recursive: true })
+    log.info({ name: safeName, path: fullPath }, 'created new project folder')
+    return { ok: true, path: fullPath }
+  } catch (err) {
+    logError('createProject failed', err)
+    return { ok: false, error: (err as Error).message }
   }
 }
 

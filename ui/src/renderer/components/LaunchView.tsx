@@ -13,6 +13,12 @@ export default function LaunchView(): JSX.Element {
   const [selectedPath, setSelectedPath] = useState('')
   const [topic, setTopic] = useState('')
 
+  // New project creation
+  const [showNewProject, setShowNewProject] = useState(false)
+  const [newProjectName, setNewProjectName] = useState('')
+  const [createError, setCreateError] = useState('')
+  const [creating, setCreating] = useState(false)
+
   const canLaunch = selectedPath && topic.trim().length > 5 && !running
 
   const handleLaunch = (): void => {
@@ -23,6 +29,44 @@ export default function LaunchView(): JSX.Element {
   const handleKeyDown = (e: React.KeyboardEvent): void => {
     if (e.key === 'Enter' && e.ctrlKey && canLaunch) {
       handleLaunch()
+    }
+  }
+
+  const handleCreateProject = async (): Promise<void> => {
+    if (!newProjectName.trim() || creating) return
+    setCreating(true)
+    setCreateError('')
+
+    try {
+      const result = await window.api.bridge.createProject(newProjectName.trim())
+      if (!result.ok) {
+        setCreateError(result.error ?? 'Failed to create project')
+        setCreating(false)
+        return
+      }
+
+      // Refresh the list, select the new project, close the form
+      await refreshProjects()
+      if (result.path) {
+        setSelectedPath(result.path)
+      }
+      setNewProjectName('')
+      setShowNewProject(false)
+    } catch (err) {
+      setCreateError((err as Error).message)
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handleCreateKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.key === 'Enter' && newProjectName.trim()) {
+      handleCreateProject()
+    }
+    if (e.key === 'Escape') {
+      setShowNewProject(false)
+      setNewProjectName('')
+      setCreateError('')
     }
   }
 
@@ -61,10 +105,55 @@ export default function LaunchView(): JSX.Element {
             >
               {loadingProjects ? '...' : 'Refresh'}
             </button>
+            <button
+              className={showNewProject ? styles.newBtnActive : styles.newBtn}
+              onClick={() => {
+                setShowNewProject(!showNewProject)
+                setCreateError('')
+              }}
+              disabled={running}
+              title="Create a new project folder"
+            >
+              {showNewProject ? 'Cancel' : 'New'}
+            </button>
           </div>
-          <p className={styles.hint}>
-            Projects from C:\Users\gabeb\projects\
-          </p>
+
+          {/* New project inline form */}
+          {showNewProject && (
+            <div className={styles.newProjectForm}>
+              <input
+                className={styles.newProjectInput}
+                type="text"
+                value={newProjectName}
+                onChange={(e) => setNewProjectName(e.target.value)}
+                onKeyDown={handleCreateKeyDown}
+                placeholder="my-new-project"
+                autoFocus
+                disabled={creating}
+              />
+              <button
+                className={styles.createBtn}
+                onClick={handleCreateProject}
+                disabled={!newProjectName.trim() || creating}
+              >
+                {creating ? 'Creating...' : 'Create'}
+              </button>
+            </div>
+          )}
+          {showNewProject && (
+            <p className={styles.hint}>
+              Enter a name. It becomes a folder at C:\Users\gabeb\projects\your-name-here.
+              Spaces and special characters get converted to hyphens.
+            </p>
+          )}
+          {createError && (
+            <div className={styles.createError}>{createError}</div>
+          )}
+          {!showNewProject && (
+            <p className={styles.hint}>
+              Projects from C:\Users\gabeb\projects\ -- or click New to create one.
+            </p>
+          )}
         </div>
 
         <div className={styles.field}>

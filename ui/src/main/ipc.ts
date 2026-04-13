@@ -1,6 +1,6 @@
 import { ipcMain, shell } from 'electron'
 import { getLogger, logError } from './logger'
-import { listProjects, initBridge, runBridge, getSession } from './bridge-runner'
+import { listProjects, createProject, initBridge, runBridge, getSession } from './bridge-runner'
 
 export function registerIpc(): void {
   const log = getLogger()
@@ -11,6 +11,15 @@ export function registerIpc(): void {
     } catch (err) {
       logError('ipc bridge:listProjects failed', err)
       throw new Error((err as Error).message ?? 'failed to list projects')
+    }
+  })
+
+  ipcMain.handle('bridge:createProject', async (_e, name: string) => {
+    try {
+      return await createProject(name)
+    } catch (err) {
+      logError('ipc bridge:createProject failed', err)
+      throw new Error((err as Error).message ?? 'failed to create project')
     }
   })
 

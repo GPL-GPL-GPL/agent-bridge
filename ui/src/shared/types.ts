@@ -43,6 +43,7 @@ export interface RunResult {
 export interface Api {
   bridge: {
     listProjects: () => Promise<ProjectEntry[]>
+    createProject: (name: string) => Promise<RunResult & { path?: string }>
     init: (projectPath: string, topic: string) => Promise<RunResult>
     run: (projectPath: string) => Promise<RunResult>
     getSession: (projectPath: string) => Promise<SessionInfo | null>
