@@ -47,6 +47,7 @@ export interface Api {
     init: (projectPath: string, topic: string) => Promise<RunResult>
     run: (projectPath: string) => Promise<RunResult>
     nudge: (projectPath: string) => Promise<RunResult>
+    interject: (projectPath: string, message: string) => Promise<RunResult>
     getSession: (projectPath: string) => Promise<SessionInfo | null>
     openFolder: (projectPath: string) => Promise<void>
   }

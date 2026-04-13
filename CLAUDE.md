@@ -33,13 +33,20 @@ changes. Not vague directions -- actual function names, file paths, logic
 changes. Codex will comment and push back. Incorporate their feedback in
 your next turn.
 
+### User interjections
+
+If any message in the thread has `speaker: user`, treat it as a directive
+from the human. It takes priority over the current discussion. Adjust
+your proposal to align with the user's feedback.
+
 ### Reaching agreement
 
 - If Codex agrees with your proposal, or you agree with their refinement,
-  write a final summary as a bullet list of exactly what will change (files,
+  agree immediately. Do not pad the discussion with unnecessary turns.
+  Write a final summary as a bullet list of exactly what will change (files,
   functions, behavior). Then set `state.phase = "implement"` and
   `state.status = "agreed"`.
-- If you're on turn 8 or later, prioritize converging. Make concessions.
+- All proposals must meet the baseline quality requirements in PROTOCOL.md.
 
 ---
 

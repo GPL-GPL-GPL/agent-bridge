@@ -145,6 +145,64 @@ export async function nudgeBridge(projectPath: string): Promise<RunResult> {
 }
 
 // ---------------------------------------------------------------------------
+// Interject: write a user message into the thread
+// ---------------------------------------------------------------------------
+export async function interject(projectPath: string, message: string): Promise<RunResult> {
+  const log = getLogger()
+  log.info({ projectPath, messageLen: message.length }, 'interject')
+
+  try {
+    const bridgeDir = join(projectPath, '.bridge')
+    const threadDir = join(bridgeDir, 'thread')
+    const stateFile = join(bridgeDir, 'state.json')
+
+    if (!existsSync(stateFile)) {
+      return { ok: false, error: 'No bridge session found' }
+    }
+
+    // Read current state
+    const stateRaw = await readFile(stateFile, 'utf-8')
+    const state = JSON.parse(stateRaw)
+
+    // Find the next index
+    const files = (await readdir(threadDir)).filter(f => f.endsWith('.md')).sort()
+    let nextIndex = 0
+    if (files.length > 0) {
+      const last = files[files.length - 1]
+      nextIndex = parseInt(last.split('-')[0], 10) + 1
+    }
+
+    // Write the user message
+    const ts = new Date().toISOString()
+    const filename = `${String(nextIndex).padStart(4, '0')}-user.md`
+    const content = [
+      '---',
+      `index: ${nextIndex}`,
+      'speaker: user',
+      `timestamp: ${ts}`,
+      'replies_to: null',
+      '---',
+      '',
+      message
+    ].join('\n')
+
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(join(threadDir, filename), content, 'utf-8')
+
+    // Update state message count
+    state.message_count = nextIndex + 1
+    state.last_updated = ts
+    await writeFile(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf-8')
+
+    log.info({ filename }, 'user interjection written')
+    return { ok: true, state }
+  } catch (err) {
+    logError('interject failed', err)
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Read current session state + thread
 // ---------------------------------------------------------------------------
 export async function getSession(projectPath: string): Promise<SessionInfo | null> {

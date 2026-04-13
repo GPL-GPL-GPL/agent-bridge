@@ -113,6 +113,29 @@ replies_to: <index of previous message, or null>
 <your message>
 ```
 
+## Baseline Quality Requirements
+
+Every project, regardless of topic, must be built to these standards.
+Both agents must hold each other accountable to them during discussion
+and review.
+
+- **Clean code.** Readable, well-structured, no dead code, no leftover
+  debug artifacts. If a function does one thing, it should be named for
+  that thing.
+- **Built to scale.** Architecture decisions should assume the project
+  will grow. Separate concerns, avoid tight coupling, use patterns that
+  support extension without rewrite.
+- **Security-first.** Validate all external input. No hardcoded secrets.
+  Follow OWASP top-10 practices. Use parameterized queries, escape output,
+  enforce least-privilege.
+- **Logging and observability.** Backend code must include structured
+  logging with traceback on errors. No silent failures.
+- **Robust error handling.** Validate at system boundaries. Provide
+  meaningful error messages. Fail gracefully.
+
+These are non-negotiable. If a proposal or implementation violates any of
+these, the reviewing agent must flag it.
+
 ## Rules
 
 - **One message per turn.** Never write two.
@@ -122,5 +145,10 @@ replies_to: <index of previous message, or null>
 - **Be concrete.** Don't say "we should improve the validation." Say
   "we should add a `validate_date()` function in `utils.py` that strips
   time components and rejects dates before 2000."
-- **Disagreement is productive** but convergence is required. You have
-  10 turns. Use them wisely.
+- **Disagreement is productive** but convergence is required.
+- **Agree when you agree.** There is no minimum number of turns. If the
+  first proposal is solid, the second agent should agree immediately
+  rather than manufacturing objections. Do not pad the discussion.
+- **User interjections take priority.** If a message from speaker "user"
+  appears in the thread, treat it as a directive. Adjust your proposal
+  or review to align with the user's feedback before continuing.

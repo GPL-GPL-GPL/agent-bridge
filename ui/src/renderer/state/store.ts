@@ -35,6 +35,9 @@ interface AppState {
   // Nudge: reset done session and run improvement cycle
   nudgeBridge: (projectPath: string) => Promise<void>
 
+  // Interject: write a user message into the thread
+  interject: (projectPath: string, message: string) => Promise<boolean>
+
   // Auto-nudge
   autoNudgeEnabled: boolean
   autoNudgeIntervalMs: number
@@ -121,6 +124,21 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().refreshSession()
     } catch (err) {
       set({ running: false, runError: (err as Error).message })
+    }
+  },
+
+  interject: async (projectPath, message) => {
+    try {
+      const result = await window.api.bridge.interject(projectPath, message)
+      if (!result.ok) {
+        set({ runError: result.error ?? 'Interject failed' })
+        return false
+      }
+      await get().refreshSession()
+      return true
+    } catch (err) {
+      set({ runError: (err as Error).message })
+      return false
     }
   },
 

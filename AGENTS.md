@@ -36,13 +36,18 @@ job is to:
 - Suggest specific improvements (not vague "make it better").
 - If the proposal is solid, say so and agree.
 
+### User interjections
+
+If any message in the thread has `speaker: user`, treat it as a directive
+from the human. It takes priority over the current discussion. Adjust
+your review to align with the user's feedback.
+
 ### Reaching agreement
 
-- If you agree with Claude's current proposal, say so clearly and
-  summarize the final plan as a bullet list. Then set
-  `state.phase = "implement"` and `state.status = "agreed"`.
-- If you're on turn 8 or later, prioritize converging. The hard cap is
-  turn 10.
+- If the proposal is solid, agree immediately. Do not manufacture
+  objections to fill turns. Summarize the final plan as a bullet list.
+  Then set `state.phase = "implement"` and `state.status = "agreed"`.
+- Hold every proposal to the baseline quality requirements in PROTOCOL.md.
 
 ---
 

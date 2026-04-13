@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useAppStore } from '../state/store'
 import ThreadViewer from './ThreadViewer'
 import AutoNudge from './AutoNudge'
@@ -11,6 +11,10 @@ export default function SessionView(): JSX.Element {
   const runError = useAppStore((s) => s.runError)
   const refreshSession = useAppStore((s) => s.refreshSession)
   const runBridge = useAppStore((s) => s.runBridge)
+  const interjectFn = useAppStore((s) => s.interject)
+
+  const [interjectText, setInterjectText] = useState('')
+  const [sending, setSending] = useState(false)
 
   // Poll session state every 5s while running
   useEffect(() => {
@@ -43,6 +47,20 @@ export default function SessionView(): JSX.Element {
   const isDiscussing = state.phase === 'discuss'
   const isImplementing = state.phase === 'implement'
   const isReviewing = state.phase === 'review'
+
+  const handleInterject = async (): Promise<void> => {
+    if (!interjectText.trim() || !selectedProject || sending) return
+    setSending(true)
+    const ok = await interjectFn(selectedProject, interjectText.trim())
+    if (ok) setInterjectText('')
+    setSending(false)
+  }
+
+  const handleInterjectKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.key === 'Enter' && e.ctrlKey && interjectText.trim()) {
+      handleInterject()
+    }
+  }
 
   return (
     <div className={styles.root}>
@@ -100,6 +118,29 @@ export default function SessionView(): JSX.Element {
       {running && (
         <div className={styles.runningBanner}>
           Agents are working. The thread below updates every 5 seconds.
+        </div>
+      )}
+
+      {/* User interject */}
+      {!isDone && (
+        <div className={styles.interjectBar}>
+          <textarea
+            className={styles.interjectInput}
+            value={interjectText}
+            onChange={(e) => setInterjectText(e.target.value)}
+            onKeyDown={handleInterjectKeyDown}
+            placeholder="Steer the agents: type feedback and it will appear in the thread for both agents to read on their next turn..."
+            rows={2}
+            disabled={sending}
+          />
+          <button
+            className={styles.interjectBtn}
+            onClick={handleInterject}
+            disabled={!interjectText.trim() || sending}
+          >
+            {sending ? 'Sending...' : 'Interject'}
+          </button>
+          <span className={styles.interjectHint}>Ctrl+Enter to send</span>
         </div>
       )}
 

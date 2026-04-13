@@ -130,11 +130,14 @@ Project path: {project_path}
 
 This is a two-phase conversation between Claude Code and Codex CLI.
 
-**Phase 1 (DISCUSS):** Claude proposes changes, Codex comments. They
-alternate for up to {args.max_turns} turns and must agree by then.
+**Phase 1 (DISCUSS):** Claude proposes changes, Codex comments. Agree
+as soon as the plan is solid -- no need to use all {args.max_turns} turns.
+If the first proposal is good, agree on turn 2.
 
-**Phase 2 (WORK):** Claude implements the agreed plan. Codex reviews
-the implementation.
+**Phase 2 (WORK):** Claude implements the agreed plan. Codex reviews.
+
+All code must meet the baseline quality requirements in PROTOCOL.md:
+clean code, built to scale, security-first, logging, robust error handling.
 
 First speaker: {args.first}. Read PROTOCOL.md for full rules.
 """

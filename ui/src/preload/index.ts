@@ -8,6 +8,7 @@ const api: Api = {
     init: (projectPath, topic) => ipcRenderer.invoke('bridge:init', projectPath, topic),
     run: (projectPath) => ipcRenderer.invoke('bridge:run', projectPath),
     nudge: (projectPath) => ipcRenderer.invoke('bridge:nudge', projectPath),
+    interject: (projectPath, message) => ipcRenderer.invoke('bridge:interject', projectPath, message),
     getSession: (projectPath) => ipcRenderer.invoke('bridge:getSession', projectPath),
     openFolder: (projectPath) => ipcRenderer.invoke('bridge:openFolder', projectPath)
   },

@@ -175,3 +175,73 @@
   color: var(--color-accent);
   font-size: 13px;
 }
+
+/* User interject */
+.interjectBar {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  background: var(--color-bg-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+
+.interjectInput {
+  flex: 1;
+  min-width: 0;
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--color-text);
+  outline: none;
+  resize: vertical;
+  min-height: 40px;
+  line-height: 1.5;
+  transition: border-color 150ms ease;
+}
+
+.interjectInput:focus {
+  border-color: var(--color-accent);
+}
+
+.interjectInput::placeholder {
+  color: var(--color-text-dim);
+}
+
+.interjectInput:disabled {
+  opacity: 0.5;
+}
+
+.interjectBtn {
+  background: var(--color-accent);
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 8px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-bg-0);
+  cursor: pointer;
+  transition: all 120ms ease;
+  white-space: nowrap;
+  align-self: flex-end;
+}
+
+.interjectBtn:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.interjectBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.interjectHint {
+  font-size: 10px;
+  color: var(--color-text-dim);
+  align-self: flex-end;
+  white-space: nowrap;
+  padding-bottom: 2px;
+}
