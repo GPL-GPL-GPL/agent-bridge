@@ -235,12 +235,13 @@ function StatusCell({ label, value, wide, highlight }: {
   wide?: boolean
   highlight?: boolean
 }): JSX.Element {
+  const valueClass = wide
+    ? styles.statusValueWrap
+    : `${styles.statusValue} ${highlight ? styles.statusValueHighlight : ''}`
   return (
     <div className={`${styles.statusCell} ${wide ? styles.statusCellWide : ''}`}>
       <span className={styles.statusLabel}>{label}</span>
-      <span className={`${styles.statusValue} ${highlight ? styles.statusValueHighlight : ''}`}>
-        {value}
-      </span>
+      <span className={valueClass}>{value}</span>
     </div>
   )
 }

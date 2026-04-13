@@ -116,7 +116,10 @@ def main() -> int:
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     # Copy protocol files from agent-bridge/ into .bridge/
-    for fname in ("PROTOCOL.md", "CLAUDE.md", "AGENTS.md"):
+    copy_files = ["PROTOCOL.md", "CLAUDE.md", "AGENTS.md"]
+    if args.mode == "swarm":
+        copy_files.append("SWARM.md")
+    for fname in copy_files:
         src = AGENT_BRIDGE_ROOT / fname
         dst = bridge_dir / fname
         if src.exists():
