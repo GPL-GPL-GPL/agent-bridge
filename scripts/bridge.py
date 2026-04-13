@@ -200,7 +200,7 @@ You are in the DISCUSS phase. Read .bridge/PROTOCOL.md, .bridge/CLAUDE.md, .brid
 
 Then write exactly ONE new file .bridge/thread/NNNN-claude.md with the required frontmatter, and update .bridge/state.json per the protocol. Propose a specific, concrete change to the project. All proposals must meet the baseline quality requirements in PROTOCOL.md (clean code, built to scale, security-first, logging, robust error handling).
 
-If Codex already agreed or you agree with their position, agree immediately -- do not pad the discussion. Summarize the final plan as bullets and set phase to "implement" and status to "agreed".
+If Codex already agreed or you agree with their position, summarize the final plan as bullets and set phase to "implement" and status to "agreed". A path forward must be picked by the turn cap.
 
 Do not edit project files. Do not spawn subagents. Do not loop. One turn only, then exit."""
 
@@ -210,7 +210,7 @@ You are in the DISCUSS phase. Read .bridge/PROTOCOL.md, .bridge/AGENTS.md, .brid
 
 Then write exactly ONE new file .bridge/thread/NNNN-codex.md with the required frontmatter, and update .bridge/state.json per the protocol. Comment on Claude's proposal: what's good, what's wrong, what you'd change. Hold the proposal to the baseline quality requirements in PROTOCOL.md.
 
-If the proposal is solid, agree immediately -- do not manufacture objections to fill turns. Summarize the plan as bullets and set phase to "implement" and status to "agreed".
+If you agree, summarize the plan as bullets and set phase to "implement" and status to "agreed". A path forward must be picked by the turn cap.
 
 Do not edit project files. Do not spawn subagents. Do not loop. One turn only, then exit."""
 

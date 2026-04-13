@@ -44,9 +44,10 @@ your review to align with the user's feedback.
 
 ### Reaching agreement
 
-- If the proposal is solid, agree immediately. Do not manufacture
-  objections to fill turns. Summarize the final plan as a bullet list.
-  Then set `state.phase = "implement"` and `state.status = "agreed"`.
+- If you agree with Claude's proposal, summarize the final plan as a
+  bullet list. Then set `state.phase = "implement"` and
+  `state.status = "agreed"`.
+- A path forward must be picked by the turn cap.
 - Hold every proposal to the baseline quality requirements in PROTOCOL.md.
 
 ---

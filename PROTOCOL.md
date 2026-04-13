@@ -146,9 +146,8 @@ these, the reviewing agent must flag it.
   "we should add a `validate_date()` function in `utils.py` that strips
   time components and rejects dates before 2000."
 - **Disagreement is productive** but convergence is required.
-- **Agree when you agree.** There is no minimum number of turns. If the
-  first proposal is solid, the second agent should agree immediately
-  rather than manufacturing objections. Do not pad the discussion.
+- **A path forward must be picked by the turn cap.** There is no minimum
+  number of turns. If you agree, say so and move on.
 - **User interjections take priority.** If a message from speaker "user"
   appears in the thread, treat it as a directive. Adjust your proposal
   or review to align with the user's feedback before continuing.

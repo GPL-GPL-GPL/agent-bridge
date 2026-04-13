@@ -130,9 +130,8 @@ Project path: {project_path}
 
 This is a two-phase conversation between Claude Code and Codex CLI.
 
-**Phase 1 (DISCUSS):** Claude proposes changes, Codex comments. Agree
-as soon as the plan is solid -- no need to use all {args.max_turns} turns.
-If the first proposal is good, agree on turn 2.
+**Phase 1 (DISCUSS):** Claude proposes changes, Codex comments. A path
+forward must be picked by turn {args.max_turns}.
 
 **Phase 2 (WORK):** Claude implements the agreed plan. Codex reviews.
 

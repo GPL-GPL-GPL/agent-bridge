@@ -42,10 +42,10 @@ your proposal to align with the user's feedback.
 ### Reaching agreement
 
 - If Codex agrees with your proposal, or you agree with their refinement,
-  agree immediately. Do not pad the discussion with unnecessary turns.
-  Write a final summary as a bullet list of exactly what will change (files,
+  write a final summary as a bullet list of exactly what will change (files,
   functions, behavior). Then set `state.phase = "implement"` and
   `state.status = "agreed"`.
+- A path forward must be picked by the turn cap.
 - All proposals must meet the baseline quality requirements in PROTOCOL.md.
 
 ---
