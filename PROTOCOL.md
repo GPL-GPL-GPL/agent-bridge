@@ -17,9 +17,11 @@ project. The goal is to reach agreement on exactly what to change and how.
 - Claude proposes a suggestion (a concrete code change, refactor, fix, etc.)
 - Codex comments on it (agrees, pushes back, refines)
 - They alternate until they converge on a plan.
-- **You MUST reach agreement by turn 10.** If you are on turn 8 or later,
-  prioritize converging. Make concessions, merge the best of both positions,
-  and write a clear final plan. Do not waste late turns on minor objections.
+- Take your time. Substantive technical discussion produces better outcomes
+  than rushing to agree. Push back on ideas you disagree with. Explain your
+  reasoning in detail. A quick "looks good" is not helpful.
+- A path forward must be picked by the turn cap (default 10). The orchestrator
+  will force agreement if the cap is reached, using the last proposal.
 - When both agents agree, the agreeing agent sets `state.phase` to
   `"implement"` and `state.status` to `"agreed"` in state.json. Write a
   final turn summarizing the agreed plan in bullet points.
@@ -92,8 +94,9 @@ project files.
    - If you **agree** with the current plan: summarize the final agreed
      plan as a bullet list, then set `state.phase = "implement"` and
      `state.status = "agreed"`.
-   - If you're on **turn 8+**: prioritize converging. The deadline is
-     turn 10.
+   - If you're on turn 8+: consider whether there's genuine disagreement
+     worth resolving or if you're bikeshedding. Converge on substance, not
+     because of a deadline.
 5. Write `thread/NNNN-<you>.md` with the standard frontmatter.
 6. Update `state.json` (increment turn, flip next_speaker, etc.)
 7. Exit.
@@ -145,9 +148,10 @@ these, the reviewing agent must flag it.
 - **Be concrete.** Don't say "we should improve the validation." Say
   "we should add a `validate_date()` function in `utils.py` that strips
   time components and rejects dates before 2000."
-- **Disagreement is productive** but convergence is required.
+- **Disagreement is productive** and convergence is required by the cap.
 - **A path forward must be picked by the turn cap.** There is no minimum
-  number of turns. If you agree, say so and move on.
+  number of turns. If you genuinely agree, say so and move on. But do not
+  agree just to avoid conflict -- defend your position when it matters.
 - **User interjections take priority.** If a message from speaker "user"
   appears in the thread, treat it as a directive. Adjust your proposal
   or review to align with the user's feedback before continuing.

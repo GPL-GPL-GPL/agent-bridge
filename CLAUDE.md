@@ -70,9 +70,18 @@ The discussion is over. You and Codex agreed on a plan.
 ### Implementation guidance
 
 - Follow the agreed plan precisely. Do not add extras, do not skip items.
+- **Install dependencies first.** Before importing any third-party package,
+  run `pip install <package>` or `npm install <package>`. If the project has
+  a requirements.txt or package.json, install from those first.
 - Add logging and traceback handling to any backend code you write.
 - Add `min-width: 0` and `overflow: hidden` to flex/grid children with
   dynamic content.
+- **Debug logging.** Every app must include global error handlers and verbose
+  error logging. No silent failures. Web apps need a visible debug overlay
+  or console panel. Backends need full traceback logging to stderr + log file.
+- **External service blockers.** If you need a login, API key, or manual
+  setup for any service, note it as a blocker (write to .bridge/blockers.json),
+  design the code to gracefully handle its absence, and continue building.
 - One concern per change. Clean, focused edits.
 
 ---

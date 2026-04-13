@@ -72,14 +72,16 @@ export default function AutoNudge(): JSX.Element {
         </select>
         {autoNudgeEnabled && (
           <span className={styles.activeLabel}>
-            Active -- re-runs bridge every {intervalHours < 1 ? '30 min' : `${intervalHours}h`}
+            Active -- improvement cycle every {intervalHours < 1 ? '30 min' : `${intervalHours}h`}
           </span>
         )}
       </div>
       <p className={styles.hint}>
-        When enabled, automatically re-runs the bridge pipeline on this project
-        at the chosen interval. Only triggers if the current session is in the
-        "done" phase (previous run completed).
+        When enabled, starts a new improvement cycle at the chosen interval.
+        The agents assess the current state of the project and propose the
+        highest-impact improvement to aesthetics, workflow, security,
+        functionality, or code efficiency. Only triggers when the session is
+        in the "done" phase.
       </p>
     </div>
   )

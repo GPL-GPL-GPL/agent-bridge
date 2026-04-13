@@ -1,6 +1,7 @@
 import { ipcMain, shell } from 'electron'
 import { getLogger, logError } from './logger'
-import { listProjects, createProject, initBridge, runBridge, nudgeBridge, interject, getSession, endSession, launchProject } from './bridge-runner'
+import { listProjects, createProject, initBridge, runBridge, nudgeBridge, interject, getSession, endSession, launchProject, saveHistory, listHistory, getHistorySession } from './bridge-runner'
+import type { CollaborationMode } from '@shared/types'
 
 export function registerIpc(): void {
   const log = getLogger()
@@ -23,9 +24,9 @@ export function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('bridge:init', async (_e, projectPath: string, topic: string) => {
+  ipcMain.handle('bridge:init', async (_e, projectPath: string, topic: string, mode?: CollaborationMode, traits?: string[]) => {
     try {
-      return await initBridge(projectPath, topic)
+      return await initBridge(projectPath, topic, mode, traits)
     } catch (err) {
       logError('ipc bridge:init failed', err)
       throw new Error((err as Error).message ?? 'failed to init bridge')
@@ -91,6 +92,33 @@ export function registerIpc(): void {
     } catch (err) {
       logError('ipc bridge:launchProject failed', err)
       return { ok: false, launched: '' }
+    }
+  })
+
+  ipcMain.handle('bridge:saveHistory', async (_e, projectPath: string) => {
+    try {
+      return await saveHistory(projectPath)
+    } catch (err) {
+      logError('ipc bridge:saveHistory failed', err)
+      return { ok: false, error: (err as Error).message }
+    }
+  })
+
+  ipcMain.handle('bridge:listHistory', async () => {
+    try {
+      return await listHistory()
+    } catch (err) {
+      logError('ipc bridge:listHistory failed', err)
+      return []
+    }
+  })
+
+  ipcMain.handle('bridge:getHistorySession', async (_e, id: string) => {
+    try {
+      return await getHistorySession(id)
+    } catch (err) {
+      logError('ipc bridge:getHistorySession failed', err)
+      return null
     }
   })
 

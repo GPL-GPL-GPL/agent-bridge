@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import type { ThreadMessage } from '@shared/types'
 import styles from './ThreadViewer.module.css'
 
@@ -5,16 +6,59 @@ interface Props {
   messages: ThreadMessage[]
 }
 
+/**
+ * Parse a timestamp string, treating timezone-naive strings as UTC.
+ */
+function parseTimestamp(raw: string): Date | null {
+  if (!raw) return null
+  // If the timestamp has no timezone indicator, assume UTC
+  let normalized = raw.trim()
+  if (!/[Zz]$/.test(normalized) && !/[+-]\d{2}:\d{2}$/.test(normalized)) {
+    normalized += 'Z'
+  }
+  const d = new Date(normalized)
+  return isNaN(d.getTime()) ? null : d
+}
+
+function formatTimestamp(raw: string): string {
+  const d = parseTimestamp(raw)
+  if (!d) return raw || ''
+  return d.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  })
+}
+
+function getBadge(filename: string): string {
+  if (filename.includes('review')) return 'REVIEW'
+  if (filename.includes('implement')) return 'IMPLEMENT'
+  if (filename.includes('fix')) return 'FIX'
+  if (filename.includes('validate')) return 'VALIDATE'
+  if (filename.includes('nudge')) return 'NUDGE'
+  if (filename.includes('architect')) return 'ARCHITECT'
+  if (filename.includes('frontend')) return 'FRONTEND'
+  if (filename.includes('backend')) return 'BACKEND'
+  if (filename.includes('qa')) return 'QA'
+  return ''
+}
+
 export default function ThreadViewer({ messages }: Props): JSX.Element {
-  if (messages.length === 0) {
+  // Show newest messages first
+  const reversed = useMemo(() => [...messages].reverse(), [messages])
+
+  if (reversed.length === 0) {
     return <div className={styles.empty}>No messages yet.</div>
   }
 
   return (
     <div className={styles.root}>
-      <h2 className={styles.title}>Thread</h2>
+      <h2 className={styles.title}>Thread ({messages.length} messages, newest first)</h2>
       <div className={styles.messages}>
-        {messages.map((msg) => (
+        {reversed.map((msg) => (
           <MessageCard key={msg.filename} msg={msg} />
         ))}
       </div>
@@ -28,24 +72,13 @@ function MessageCard({ msg }: { msg: ThreadMessage }): JSX.Element {
       ? 'var(--color-claude)'
       : msg.speaker === 'codex'
         ? 'var(--color-codex)'
-        : 'var(--color-system)'
+        : msg.speaker === 'user'
+          ? 'var(--color-success)'
+          : 'var(--color-system)'
 
   const speakerLabel = msg.speaker.charAt(0).toUpperCase() + msg.speaker.slice(1)
-  const isReview = msg.filename.includes('review')
-  const isImplement = msg.filename.includes('implement')
-
-  let badge = ''
-  if (isReview) badge = 'REVIEW'
-  else if (isImplement) badge = 'IMPLEMENT'
-
-  const ts = msg.timestamp
-    ? new Date(msg.timestamp).toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      })
-    : ''
+  const badge = getBadge(msg.filename)
+  const ts = formatTimestamp(msg.timestamp)
 
   return (
     <div className={styles.message}>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import styles from './LogViewer.module.css'
 
 interface LogLine {
@@ -17,8 +17,16 @@ function classifyLine(raw: string): LogLine {
 export default function LogViewer(): JSX.Element {
   const [lines, setLines] = useState<LogLine[]>([])
   const [filter, setFilter] = useState<'all' | 'claude' | 'codex' | 'bridge'>('all')
-  const bottomRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLPreElement>(null)
+  const isNearBottomRef = useRef(true)
+
+  // Track whether user is scrolled near the bottom
+  const handleScroll = useCallback(() => {
+    const el = containerRef.current
+    if (!el) return
+    const threshold = 80 // pixels from bottom
+    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < threshold
+  }, [])
 
   useEffect(() => {
     const unsub = window.api.onLogLine((raw) => {
@@ -32,9 +40,11 @@ export default function LogViewer(): JSX.Element {
     return unsub
   }, [])
 
-  // Auto-scroll to bottom when new lines arrive
+  // Auto-scroll only if user was already near the bottom
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (isNearBottomRef.current && containerRef.current) {
+      containerRef.current.scrollTop = containerRef.current.scrollHeight
+    }
   }, [lines.length])
 
   const filtered = filter === 'all'
@@ -63,7 +73,7 @@ export default function LogViewer(): JSX.Element {
           Clear
         </button>
       </div>
-      <pre className={styles.output} ref={containerRef}>
+      <pre className={styles.output} ref={containerRef} onScroll={handleScroll}>
         {filtered.length === 0 && (
           <span className={styles.empty}>
             No output yet. Start or resume a bridge session to see live agent output.
@@ -74,7 +84,6 @@ export default function LogViewer(): JSX.Element {
             {line.text}
           </div>
         ))}
-        <div ref={bottomRef} />
       </pre>
     </div>
   )

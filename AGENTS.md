@@ -81,6 +81,12 @@ review them.
 - Be specific. "Line 42 of utils.py has an off-by-one" not "check the
   edge cases."
 - Compare against the agreed plan bullet by bullet.
+- Verify that all dependencies are properly installed (requirements.txt,
+  package.json) before imported.
+- Check for verbose debug logging and global error handlers. No silent
+  failures. If missing, flag as NEEDS CHANGES.
+- Check for external service blockers (login, API keys, OAuth). If present
+  but not noted in .bridge/blockers.json, flag it.
 - You are read-only in this phase. Do not edit project files.
 
 ---

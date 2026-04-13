@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAppStore } from '../state/store'
+import { MODE_OPTIONS, TRAIT_OPTIONS } from '@shared/types'
 import styles from './LaunchView.module.css'
 
 export default function LaunchView(): JSX.Element {
@@ -9,6 +10,10 @@ export default function LaunchView(): JSX.Element {
   const running = useAppStore((s) => s.running)
   const initAndRun = useAppStore((s) => s.initAndRun)
   const runError = useAppStore((s) => s.runError)
+  const selectedMode = useAppStore((s) => s.selectedMode)
+  const selectedTraits = useAppStore((s) => s.selectedTraits)
+  const setMode = useAppStore((s) => s.setMode)
+  const toggleTrait = useAppStore((s) => s.toggleTrait)
 
   const [selectedPath, setSelectedPath] = useState('')
   const [topic, setTopic] = useState('')
@@ -75,8 +80,8 @@ export default function LaunchView(): JSX.Element {
       <div className={styles.header}>
         <h1 className={styles.title}>Launch Agent Bridge</h1>
         <p className={styles.subtitle}>
-          Pick a project, describe what you want changed, and kick it off.
-          Claude proposes, Codex comments, they agree, Claude codes, Codex reviews.
+          Pick a project, describe what you want changed, configure collaboration
+          settings, and kick it off.
         </p>
       </div>
 
@@ -171,6 +176,49 @@ export default function LaunchView(): JSX.Element {
             Ctrl+Enter to launch. Be concrete: "Add error handling to the API routes"
             beats "improve the code".
           </p>
+        </div>
+
+        {/* Collaboration Mode */}
+        <div className={styles.field}>
+          <label className={styles.label}>Collaboration Mode</label>
+          <div className={styles.modeGrid}>
+            {MODE_OPTIONS.map((m) => (
+              <button
+                key={m.id}
+                className={`${styles.modeCard} ${selectedMode === m.id ? styles.modeCardActive : ''}`}
+                onClick={() => setMode(m.id)}
+                disabled={running}
+              >
+                <span className={styles.modeLabel}>{m.label}</span>
+                <span className={styles.modeDesc}>{m.description}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Agent Trait Flags */}
+        <div className={styles.field}>
+          <label className={styles.label}>Agent Personality Traits</label>
+          <p className={styles.hint}>
+            Inject skeptical personality traits that make agents more critical
+            of each other's work. Select any combination.
+          </p>
+          <div className={styles.traitGrid}>
+            {TRAIT_OPTIONS.map((t) => {
+              const active = selectedTraits.includes(t.id)
+              return (
+                <button
+                  key={t.id}
+                  className={`${styles.traitChip} ${active ? styles.traitChipActive : ''}`}
+                  onClick={() => toggleTrait(t.id)}
+                  disabled={running}
+                  title={t.description}
+                >
+                  {t.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         <div className={styles.actions}>

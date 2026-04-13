@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import type { ProjectEntry, SessionInfo } from '@shared/types'
+import type { ProjectEntry, SessionInfo, CollaborationMode, HistoryEntry } from '@shared/types'
 
-export type ViewKey = 'launch' | 'session'
+export type ViewKey = 'launch' | 'session' | 'history'
 
 interface AppState {
   // UI
@@ -26,6 +26,12 @@ interface AppState {
   running: boolean
   runError: string | null
 
+  // Launch config
+  selectedMode: CollaborationMode
+  selectedTraits: string[]
+  setMode: (mode: CollaborationMode) => void
+  toggleTrait: (traitId: string) => void
+
   // Launch a new session
   initAndRun: (projectPath: string, topic: string) => Promise<void>
 
@@ -46,6 +52,18 @@ interface AppState {
   autoNudgeIntervalMs: number
   setAutoNudge: (enabled: boolean) => void
   setAutoNudgeInterval: (ms: number) => void
+
+  // Blocker modal
+  showBlockerModal: boolean
+  setShowBlockerModal: (show: boolean) => void
+
+  // Run history
+  historyEntries: HistoryEntry[]
+  loadingHistory: boolean
+  refreshHistory: () => Promise<void>
+  selectedHistoryId: string | null
+  historySession: SessionInfo | null
+  viewHistoryEntry: (id: string) => Promise<void>
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -89,11 +107,24 @@ export const useAppStore = create<AppState>((set, get) => ({
   running: false,
   runError: null,
 
+  selectedMode: 'pair',
+  selectedTraits: [],
+  setMode: (mode) => set({ selectedMode: mode }),
+  toggleTrait: (traitId) => {
+    const current = get().selectedTraits
+    if (current.includes(traitId)) {
+      set({ selectedTraits: current.filter((t) => t !== traitId) })
+    } else {
+      set({ selectedTraits: [...current, traitId] })
+    }
+  },
+
   initAndRun: async (projectPath, topic) => {
+    const { selectedMode, selectedTraits } = get()
     set({ running: true, runError: null, view: 'session', selectedProject: projectPath })
     try {
-      window.api.log.info('initAndRun', { projectPath, topic })
-      const initResult = await window.api.bridge.init(projectPath, topic)
+      window.api.log.info('initAndRun', { projectPath, topic, mode: selectedMode, traits: selectedTraits })
+      const initResult = await window.api.bridge.init(projectPath, topic, selectedMode, selectedTraits)
       if (!initResult.ok) {
         set({ running: false, runError: initResult.error ?? 'Init failed' })
         return
@@ -107,6 +138,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ running: false, runError: runResult.error ?? 'Run failed' })
       } else {
         set({ running: false, runError: null })
+        // Save to history when complete
+        window.api.bridge.saveHistory(projectPath)
         // Auto-launch the project when the bridge completes
         window.api.bridge.launchProject(projectPath)
       }
@@ -125,7 +158,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ running: false, runError: result.error ?? 'Run failed' })
       } else {
         set({ running: false, runError: null })
-        // Auto-launch the project when the bridge completes
+        window.api.bridge.saveHistory(projectPath)
         window.api.bridge.launchProject(projectPath)
       }
       await get().refreshSession()
@@ -151,6 +184,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   endSession: async (projectPath) => {
     try {
+      // Save to history before ending
+      await window.api.bridge.saveHistory(projectPath)
       const result = await window.api.bridge.endSession(projectPath)
       if (!result.ok) {
         set({ runError: result.error ?? 'Failed to end session' })
@@ -171,6 +206,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ running: false, runError: result.error ?? 'Nudge failed' })
       } else {
         set({ running: false, runError: null })
+        window.api.bridge.saveHistory(projectPath)
         window.api.bridge.launchProject(projectPath)
       }
       await get().refreshSession()
@@ -182,5 +218,30 @@ export const useAppStore = create<AppState>((set, get) => ({
   autoNudgeEnabled: false,
   autoNudgeIntervalMs: 60 * 60 * 1000, // 1 hour
   setAutoNudge: (enabled) => set({ autoNudgeEnabled: enabled }),
-  setAutoNudgeInterval: (ms) => set({ autoNudgeIntervalMs: ms })
+  setAutoNudgeInterval: (ms) => set({ autoNudgeIntervalMs: ms }),
+
+  showBlockerModal: false,
+  setShowBlockerModal: (show) => set({ showBlockerModal: show }),
+
+  historyEntries: [],
+  loadingHistory: false,
+  selectedHistoryId: null,
+  historySession: null,
+  refreshHistory: async () => {
+    set({ loadingHistory: true })
+    try {
+      const entries = await window.api.bridge.listHistory()
+      set({ historyEntries: entries, loadingHistory: false })
+    } catch {
+      set({ loadingHistory: false })
+    }
+  },
+  viewHistoryEntry: async (id) => {
+    set({ selectedHistoryId: id, historySession: null })
+    // History sessions are stored as full snapshots -- fetch from main process
+    // For now we store the full session in the history JSON, but we'd need
+    // a getHistorySession IPC. Since we don't have that exposed yet, we'll
+    // use the entries list. This is a simplified version.
+    set({ view: 'history' })
+  },
 }))

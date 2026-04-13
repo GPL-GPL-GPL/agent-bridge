@@ -5,6 +5,8 @@ Usage:
     python scripts/start.py "topic" --project C:/Users/gabeb/projects/my-app
     python scripts/start.py "topic" --project C:/Users/gabeb/projects/my-app --first codex
     python scripts/start.py "topic" --project C:/Users/gabeb/projects/my-app --max-turns 6
+    python scripts/start.py "topic" --project C:/Users/gabeb/projects/my-app --mode adversarial
+    python scripts/start.py "topic" --project C:/Users/gabeb/projects/my-app --traits architecture_skeptic,security_paranoid
 
 Creates a .bridge/ subfolder inside the target project with:
   - state.json, thread/, logs/
@@ -18,6 +20,7 @@ import argparse
 import json
 import logging
 import shutil
+import subprocess
 import sys
 import traceback
 from datetime import datetime, timezone
@@ -32,6 +35,16 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log = logging.getLogger("start")
+
+VALID_MODES = ["pair", "adversarial", "relay", "swarm"]
+VALID_TRAITS = [
+    "architecture_skeptic",
+    "security_paranoid",
+    "ux_critic",
+    "code_quality_hawk",
+    "testing_zealot",
+    "performance_hawk",
+]
 
 
 def main() -> int:
@@ -59,12 +72,33 @@ def main() -> int:
         action="store_true",
         help="don't wipe logs/ on reset",
     )
+    parser.add_argument(
+        "--mode",
+        choices=VALID_MODES,
+        default="pair",
+        help="collaboration mode (default: pair)",
+    )
+    parser.add_argument(
+        "--traits",
+        default="",
+        help="comma-separated trait IDs to inject (e.g. architecture_skeptic,security_paranoid)",
+    )
     args = parser.parse_args()
 
     project_path = Path(args.project).resolve()
     if not project_path.is_dir():
         log.error("Project path does not exist: %s", project_path)
         return 1
+
+    # Parse and validate traits
+    traits = []
+    if args.traits.strip():
+        for t in args.traits.split(","):
+            t = t.strip()
+            if t in VALID_TRAITS:
+                traits.append(t)
+            else:
+                log.warning("Unknown trait '%s', skipping. Valid: %s", t, VALID_TRAITS)
 
     bridge_dir = project_path / ".bridge"
     thread_dir = bridge_dir / "thread"
@@ -110,7 +144,35 @@ def main() -> int:
     except Exception:
         log.warning("Could not update .gitignore:\n%s", traceback.format_exc())
 
+    # Create per-project venv if it doesn't exist
+    venv_dir = project_path / ".venv"
+    if not venv_dir.is_dir():
+        log.info("Creating per-project venv at %s", venv_dir)
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "venv", str(venv_dir)],
+                capture_output=True, timeout=60,
+            )
+            log.info("Venv created.")
+            # Add .venv/ to .gitignore
+            if gitignore.exists():
+                gi_content = gitignore.read_text(encoding="utf-8")
+                if ".venv/" not in gi_content:
+                    with gitignore.open("a", encoding="utf-8") as f:
+                        f.write(".venv/\n")
+            log.info("Added .venv/ to .gitignore")
+        except Exception:
+            log.warning("Could not create venv (non-fatal):\n%s", traceback.format_exc())
+
     now_iso = datetime.now(timezone.utc).isoformat()
+
+    # Build mode description
+    mode_desc = {
+        "pair": "Claude proposes, Codex comments, they converge, Claude implements, Codex reviews.",
+        "adversarial": "Both agents actively challenge every decision. Higher friction, deeper analysis.",
+        "relay": "Claude designs architecture, Codex implements, Claude reviews.",
+        "swarm": "Specialized agent passes: architect, frontend, backend, QA.",
+    }
 
     # Write thread/0000-system.md
     system_msg = f"""---
@@ -130,13 +192,22 @@ Project path: {project_path}
 
 This is a two-phase conversation between Claude Code and Codex CLI.
 
+**Collaboration Mode: {args.mode.upper()}** -- {mode_desc.get(args.mode, '')}
+
 **Phase 1 (DISCUSS):** Claude proposes changes, Codex comments. A path
-forward must be picked by turn {args.max_turns}.
+forward must be picked by turn {args.max_turns}. Take your time -- thorough
+discussion produces better outcomes than quick agreement.
 
 **Phase 2 (WORK):** Claude implements the agreed plan. Codex reviews.
 
 All code must meet the baseline quality requirements in PROTOCOL.md:
 clean code, built to scale, security-first, logging, robust error handling.
+
+Every generated app must include verbose debug logging and global error
+handlers. No silent failures. Install all dependencies before importing.
+
+If you encounter any external service that requires login, API keys, or
+manual setup, note it as a blocker and continue building everything else.
 
 First speaker: {args.first}. Read PROTOCOL.md for full rules.
 """
@@ -154,6 +225,8 @@ First speaker: {args.first}. Read PROTOCOL.md for full rules.
         "max_turns": args.max_turns,
         "started_at": now_iso,
         "last_updated": now_iso,
+        "mode": args.mode,
+        "traits": traits,
     }
     state_file = bridge_dir / "state.json"
     with state_file.open("w", encoding="utf-8") as f:
@@ -166,6 +239,8 @@ First speaker: {args.first}. Read PROTOCOL.md for full rules.
     log.info("  topic:       %s", args.topic)
     log.info("  first:       %s", args.first)
     log.info("  max_turns:   %d", args.max_turns)
+    log.info("  mode:        %s", args.mode)
+    log.info("  traits:      %s", traits or "(none)")
     log.info("Now run: python scripts/bridge.py --project %s", project_path)
     return 0
 

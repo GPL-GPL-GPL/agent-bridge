@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAppStore } from '../state/store'
+import { TRAIT_OPTIONS } from '@shared/types'
+import type { Blocker } from '@shared/types'
 import ThreadViewer from './ThreadViewer'
 import LogViewer from './LogViewer'
 import AutoNudge from './AutoNudge'
@@ -14,6 +16,8 @@ export default function SessionView(): JSX.Element {
   const runBridge = useAppStore((s) => s.runBridge)
   const endSessionFn = useAppStore((s) => s.endSession)
   const interjectFn = useAppStore((s) => s.interject)
+  const showBlockerModal = useAppStore((s) => s.showBlockerModal)
+  const setShowBlockerModal = useAppStore((s) => s.setShowBlockerModal)
 
   const [interjectText, setInterjectText] = useState('')
   const [sending, setSending] = useState(false)
@@ -44,11 +48,17 @@ export default function SessionView(): JSX.Element {
     )
   }
 
-  const { state, thread } = session
+  const { state, thread, blockers } = session
   const isDone = state.phase === 'done'
   const isDiscussing = state.phase === 'discuss'
   const isImplementing = state.phase === 'implement'
   const isReviewing = state.phase === 'review'
+  const hasBlockers = blockers && blockers.length > 0
+
+  // Get trait labels for display
+  const activeTraitLabels = (state.traits || [])
+    .map((id) => TRAIT_OPTIONS.find((t) => t.id === id)?.label)
+    .filter(Boolean) as string[]
 
   const handleInterject = async (): Promise<void> => {
     if (!interjectText.trim() || !selectedProject || sending) return
@@ -64,6 +74,14 @@ export default function SessionView(): JSX.Element {
     }
   }
 
+  const handleLaunch = (): void => {
+    if (hasBlockers) {
+      setShowBlockerModal(true)
+    } else {
+      window.api.bridge.launchProject(selectedProject)
+    }
+  }
+
   return (
     <div className={styles.root}>
       {/* Status bar */}
@@ -74,7 +92,18 @@ export default function SessionView(): JSX.Element {
           <StatusCell label="Status" value={state.status} />
           <StatusCell label="Turn" value={`${state.turn} / ${state.max_turns}`} />
           <StatusCell label="Next" value={state.next_speaker} />
+          <StatusCell label="Mode" value={(state.mode || 'pair').toUpperCase()} />
         </div>
+
+        {/* Active traits */}
+        {activeTraitLabels.length > 0 && (
+          <div className={styles.traitRow}>
+            <span className={styles.traitLabel}>Traits:</span>
+            {activeTraitLabels.map((label) => (
+              <span key={label} className={styles.traitTag}>{label}</span>
+            ))}
+          </div>
+        )}
 
         <div className={styles.statusActions}>
           {!running && (
@@ -101,9 +130,9 @@ export default function SessionView(): JSX.Element {
           {isDone && (
             <button
               className={styles.actionBtnLaunch}
-              onClick={() => window.api.bridge.launchProject(selectedProject)}
+              onClick={handleLaunch}
             >
-              Launch Project
+              {hasBlockers ? 'Launch (has blockers)' : 'Launch Project'}
             </button>
           )}
           <button
@@ -147,36 +176,54 @@ export default function SessionView(): JSX.Element {
         </div>
       )}
 
+      {/* Blocker modal */}
+      {showBlockerModal && hasBlockers && (
+        <BlockerModal
+          blockers={blockers}
+          onDismiss={() => setShowBlockerModal(false)}
+          onLaunchAnyway={() => {
+            setShowBlockerModal(false)
+            window.api.bridge.launchProject(selectedProject)
+          }}
+        />
+      )}
+
+      {/* Blockers banner (when done and has blockers) */}
+      {isDone && hasBlockers && !showBlockerModal && (
+        <div className={styles.blockerBanner} onClick={() => setShowBlockerModal(true)}>
+          {blockers.length} external blocker{blockers.length > 1 ? 's' : ''} detected
+          -- click to review before launching
+        </div>
+      )}
+
       {/* Live agent output */}
       <LogViewer />
 
       {/* User interject */}
-      {(
-        <div className={styles.interjectBar}>
-          <textarea
-            className={styles.interjectInput}
-            value={interjectText}
-            onChange={(e) => setInterjectText(e.target.value)}
-            onKeyDown={handleInterjectKeyDown}
-            placeholder="Steer the agents: type feedback and it will appear in the thread for both agents to read on their next turn..."
-            rows={2}
-            disabled={sending}
-          />
-          <button
-            className={styles.interjectBtn}
-            onClick={handleInterject}
-            disabled={!interjectText.trim() || sending}
-          >
-            {sending ? 'Sending...' : 'Interject'}
-          </button>
-          <span className={styles.interjectHint}>Ctrl+Enter to send</span>
-        </div>
-      )}
+      <div className={styles.interjectBar}>
+        <textarea
+          className={styles.interjectInput}
+          value={interjectText}
+          onChange={(e) => setInterjectText(e.target.value)}
+          onKeyDown={handleInterjectKeyDown}
+          placeholder="Steer the agents: type feedback and it will appear in the thread for both agents to read on their next turn..."
+          rows={2}
+          disabled={sending}
+        />
+        <button
+          className={styles.interjectBtn}
+          onClick={handleInterject}
+          disabled={!interjectText.trim() || sending}
+        >
+          {sending ? 'Sending...' : 'Interject'}
+        </button>
+        <span className={styles.interjectHint}>Ctrl+Enter to send</span>
+      </div>
 
       {/* Auto-nudge */}
       <AutoNudge />
 
-      {/* Thread */}
+      {/* Thread (newest first) */}
       <ThreadViewer messages={thread} />
     </div>
   )
@@ -207,4 +254,39 @@ function PhaseStep({ label, active, done }: {
   if (active) cls += ` ${styles.phaseStepActive}`
   if (done) cls += ` ${styles.phaseStepDone}`
   return <div className={cls}>{label}</div>
+}
+
+function BlockerModal({ blockers, onDismiss, onLaunchAnyway }: {
+  blockers: Blocker[]
+  onDismiss: () => void
+  onLaunchAnyway: () => void
+}): JSX.Element {
+  return (
+    <div className={styles.modalOverlay}>
+      <div className={styles.modal}>
+        <h3 className={styles.modalTitle}>External Blockers Detected</h3>
+        <p className={styles.modalDesc}>
+          The agents encountered external services that require manual setup
+          before the project is fully functional:
+        </p>
+        <div className={styles.blockerList}>
+          {blockers.map((b, i) => (
+            <div key={i} className={styles.blockerItem}>
+              <span className={styles.blockerService}>{b.service}</span>
+              <span className={styles.blockerReason}>{b.reason}</span>
+              <span className={styles.blockerBlocking}>Blocks: {b.blocking}</span>
+            </div>
+          ))}
+        </div>
+        <div className={styles.modalActions}>
+          <button className={styles.actionBtnSecondary} onClick={onDismiss}>
+            Go Back
+          </button>
+          <button className={styles.actionBtnLaunch} onClick={onLaunchAnyway}>
+            Launch Anyway
+          </button>
+        </div>
+      </div>
+    </div>
+  )
 }

@@ -285,3 +285,122 @@
   white-space: nowrap;
   padding-bottom: 2px;
 }
+
+/* Trait tags in status bar */
+.traitRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.traitLabel {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-text-dim);
+}
+
+.traitTag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  border: 1px solid rgba(139, 124, 255, 0.3);
+}
+
+/* Blocker banner */
+.blockerBanner {
+  padding: var(--space-3) var(--space-4);
+  background: rgba(255, 180, 50, 0.08);
+  border: 1px solid rgba(255, 180, 50, 0.3);
+  border-radius: var(--radius-md);
+  color: #ffb432;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 100ms ease;
+}
+
+.blockerBanner:hover {
+  background: rgba(255, 180, 50, 0.12);
+  border-color: rgba(255, 180, 50, 0.5);
+}
+
+/* Blocker modal */
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.modal {
+  background: var(--color-bg-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+  max-width: 560px;
+  width: 90%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.modalTitle {
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffb432;
+  margin: 0;
+}
+
+.modalDesc {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.blockerList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.blockerItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3);
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.blockerService {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.blockerReason {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.blockerBlocking {
+  font-size: 11px;
+  color: var(--color-text-dim);
+  font-style: italic;
+}
+
+.modalActions {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: flex-end;
+}

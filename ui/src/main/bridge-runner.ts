@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process'
-import { readFile, readdir, stat, mkdir } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { readFile, readdir, stat, mkdir, writeFile } from 'node:fs/promises'
+import { join, resolve, basename } from 'node:path'
 import { existsSync } from 'node:fs'
 import { getLogger, logError } from './logger'
-import type { BridgeState, ThreadMessage, SessionInfo, ProjectEntry, RunResult } from '@shared/types'
+import type { BridgeState, ThreadMessage, SessionInfo, ProjectEntry, RunResult, Blocker, HistoryEntry, CollaborationMode } from '@shared/types'
 
 // Paths relative to the monorepo layout: agent-bridge/ui/ is this app,
 // agent-bridge/scripts/ is the Python orchestrator.
 const BRIDGE_SCRIPTS = resolve(__dirname, '..', '..', '..', 'scripts')
 const PROJECTS_DIR = resolve('C:/Users/gabeb/projects')
+const HISTORY_DIR = resolve('C:/Users/gabeb/projects/.bridge-history')
 
 function python(): string {
   return 'python'
@@ -83,9 +84,14 @@ export async function createProject(name: string): Promise<{ ok: boolean; error?
 // ---------------------------------------------------------------------------
 // Initialize a new bridge session
 // ---------------------------------------------------------------------------
-export async function initBridge(projectPath: string, topic: string): Promise<RunResult> {
+export async function initBridge(
+  projectPath: string,
+  topic: string,
+  mode: CollaborationMode = 'pair',
+  traits: string[] = []
+): Promise<RunResult> {
   const log = getLogger()
-  log.info({ projectPath, topic }, 'initBridge')
+  log.info({ projectPath, topic, mode, traits }, 'initBridge')
 
   // Ensure git repo exists (Codex needs it for diff-based reviews)
   if (!existsSync(join(projectPath, '.git'))) {
@@ -99,11 +105,16 @@ export async function initBridge(projectPath: string, topic: string): Promise<Ru
   }
 
   try {
-    const result = await runPython([
+    const args = [
       join(BRIDGE_SCRIPTS, 'start.py'),
       topic,
-      '--project', projectPath
-    ])
+      '--project', projectPath,
+      '--mode', mode,
+    ]
+    if (traits.length > 0) {
+      args.push('--traits', traits.join(','))
+    }
+    const result = await runPython(args)
     if (result.exitCode !== 0) {
       return { ok: false, error: result.stderr || `start.py exited with code ${result.exitCode}` }
     }
@@ -274,7 +285,6 @@ export async function interject(projectPath: string, message: string): Promise<R
       message
     ].join('\n')
 
-    const { writeFile } = await import('node:fs/promises')
     await writeFile(join(threadDir, filename), content, 'utf-8')
 
     // Update state message count
@@ -291,14 +301,15 @@ export async function interject(projectPath: string, message: string): Promise<R
 }
 
 // ---------------------------------------------------------------------------
-// Read current session state + thread
+// Read current session state + thread + blockers
 // ---------------------------------------------------------------------------
 export async function getSession(projectPath: string): Promise<SessionInfo | null> {
   const state = await readState(projectPath)
   if (!state) return null
 
   const thread = await readThread(projectPath)
-  return { state, thread }
+  const blockers = await readBlockers(projectPath)
+  return { state, thread, blockers }
 }
 
 async function readState(projectPath: string): Promise<BridgeState | null> {
@@ -330,16 +341,30 @@ async function readThread(projectPath: string): Promise<ThreadMessage[]> {
   }
 }
 
+async function readBlockers(projectPath: string): Promise<Blocker[]> {
+  const blockersFile = join(projectPath, '.bridge', 'blockers.json')
+  try {
+    const raw = await readFile(blockersFile, 'utf-8')
+    const data = JSON.parse(raw)
+    return Array.isArray(data) ? data : []
+  } catch {
+    return []
+  }
+}
+
 function parseThreadFile(raw: string, filename: string): ThreadMessage | null {
+  // Normalize CRLF to LF for consistent parsing
+  const normalized = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+
   // Parse YAML frontmatter + body
-  const fmMatch = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
+  const fmMatch = normalized.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
   if (!fmMatch) {
     return {
       index: 0,
       speaker: 'unknown',
       timestamp: '',
       replies_to: null,
-      body: raw,
+      body: normalized,
       filename
     }
   }
@@ -349,16 +374,93 @@ function parseThreadFile(raw: string, filename: string): ThreadMessage | null {
 
   const indexMatch = fm.match(/index:\s*(\d+)/)
   const speakerMatch = fm.match(/speaker:\s*(\S+)/)
-  const tsMatch = fm.match(/timestamp:\s*(\S+)/)
+  const tsMatch = fm.match(/timestamp:\s*(.+)/)
   const replyMatch = fm.match(/replies_to:\s*(\S+)/)
 
   return {
     index: indexMatch ? parseInt(indexMatch[1]) : 0,
     speaker: speakerMatch ? speakerMatch[1] : 'unknown',
-    timestamp: tsMatch ? tsMatch[1] : '',
+    timestamp: tsMatch ? tsMatch[1].trim() : '',
     replies_to: replyMatch && replyMatch[1] !== 'null' ? parseInt(replyMatch[1]) : null,
     body,
     filename
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Run history: save and list completed sessions
+// ---------------------------------------------------------------------------
+export async function saveHistory(projectPath: string): Promise<RunResult> {
+  const log = getLogger()
+  try {
+    await mkdir(HISTORY_DIR, { recursive: true })
+
+    const state = await readState(projectPath)
+    if (!state) return { ok: false, error: 'No state to save' }
+
+    const thread = await readThread(projectPath)
+    const blockers = await readBlockers(projectPath)
+    const projectName = basename(projectPath)
+    const id = `${projectName}-${Date.now()}`
+
+    const entry: HistoryEntry = {
+      id,
+      projectName,
+      projectPath,
+      topic: state.topic,
+      mode: state.mode || 'pair',
+      traits: state.traits || [],
+      completedAt: new Date().toISOString(),
+      turns: state.turn,
+      phase: state.phase,
+    }
+
+    const snapshot = { entry, state, thread, blockers }
+    await writeFile(
+      join(HISTORY_DIR, `${id}.json`),
+      JSON.stringify(snapshot, null, 2),
+      'utf-8'
+    )
+
+    log.info({ id, projectName }, 'saved session to history')
+    return { ok: true }
+  } catch (err) {
+    logError('saveHistory failed', err)
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+export async function listHistory(): Promise<HistoryEntry[]> {
+  try {
+    await mkdir(HISTORY_DIR, { recursive: true })
+    const files = (await readdir(HISTORY_DIR)).filter(f => f.endsWith('.json')).sort().reverse()
+    const entries: HistoryEntry[] = []
+    for (const file of files) {
+      try {
+        const raw = await readFile(join(HISTORY_DIR, file), 'utf-8')
+        const snapshot = JSON.parse(raw)
+        if (snapshot.entry) entries.push(snapshot.entry)
+      } catch {
+        // skip corrupt files
+      }
+    }
+    return entries
+  } catch {
+    return []
+  }
+}
+
+export async function getHistorySession(id: string): Promise<SessionInfo | null> {
+  try {
+    const raw = await readFile(join(HISTORY_DIR, `${id}.json`), 'utf-8')
+    const snapshot = JSON.parse(raw)
+    return {
+      state: snapshot.state,
+      thread: snapshot.thread,
+      blockers: snapshot.blockers || [],
+    }
+  } catch {
+    return null
   }
 }
 

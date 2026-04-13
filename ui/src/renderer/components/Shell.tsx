@@ -1,11 +1,13 @@
 import { useAppStore, type ViewKey } from '../state/store'
 import LaunchView from './LaunchView'
 import SessionView from './SessionView'
+import HistoryView from './HistoryView'
 import styles from './Shell.module.css'
 
 const NAV: { key: ViewKey; label: string }[] = [
   { key: 'launch', label: 'Launch' },
-  { key: 'session', label: 'Session' }
+  { key: 'session', label: 'Session' },
+  { key: 'history', label: 'History' }
 ]
 
 export default function Shell(): JSX.Element {
@@ -20,6 +22,7 @@ export default function Shell(): JSX.Element {
   const phase = session?.state?.phase ?? '--'
   const turn = session?.state?.turn ?? 0
   const maxTurns = session?.state?.max_turns ?? 10
+  const mode = (session?.state?.mode ?? '--').toUpperCase()
 
   return (
     <div className={styles.shell}>
@@ -44,6 +47,10 @@ export default function Shell(): JSX.Element {
             <div className={styles.metaItem}>
               <span className={styles.metaLabel}>Turn</span>
               <span className={styles.metaValue}>{turn}/{maxTurns}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>Mode</span>
+              <span className={styles.metaValue}>{mode}</span>
             </div>
           </div>
         )}
@@ -86,6 +93,7 @@ export default function Shell(): JSX.Element {
           <div className={styles.contentInner}>
             {view === 'launch' && <LaunchView />}
             {view === 'session' && <SessionView />}
+            {view === 'history' && <HistoryView />}
           </div>
         </main>
       </div>
