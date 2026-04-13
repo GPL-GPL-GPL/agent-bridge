@@ -141,6 +141,29 @@ export async function runBridge(projectPath: string): Promise<RunResult> {
 }
 
 // ---------------------------------------------------------------------------
+// End session: remove .bridge/ folder
+// ---------------------------------------------------------------------------
+export async function endSession(projectPath: string): Promise<RunResult> {
+  const log = getLogger()
+  log.info({ projectPath }, 'endSession')
+
+  const bridgeDir = join(projectPath, '.bridge')
+  if (!existsSync(bridgeDir)) {
+    return { ok: true }
+  }
+
+  try {
+    const { rm } = await import('node:fs/promises')
+    await rm(bridgeDir, { recursive: true, force: true })
+    log.info({ projectPath }, 'removed .bridge/ directory')
+    return { ok: true }
+  } catch (err) {
+    logError('endSession failed', err)
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Launch: detect what the project built and open it
 // ---------------------------------------------------------------------------
 export async function launchProject(projectPath: string): Promise<{ ok: boolean; launched: string }> {

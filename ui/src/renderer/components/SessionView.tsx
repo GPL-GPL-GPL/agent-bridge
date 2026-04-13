@@ -11,6 +11,7 @@ export default function SessionView(): JSX.Element {
   const runError = useAppStore((s) => s.runError)
   const refreshSession = useAppStore((s) => s.refreshSession)
   const runBridge = useAppStore((s) => s.runBridge)
+  const endSessionFn = useAppStore((s) => s.endSession)
   const interjectFn = useAppStore((s) => s.interject)
 
   const [interjectText, setInterjectText] = useState('')
@@ -109,6 +110,17 @@ export default function SessionView(): JSX.Element {
             onClick={() => window.api.bridge.openFolder(selectedProject)}
           >
             Open Folder
+          </button>
+          <button
+            className={styles.actionBtnDanger}
+            onClick={() => {
+              if (confirm('End this session? This removes the .bridge/ folder and all thread history. Project files are kept.')) {
+                endSessionFn(selectedProject)
+              }
+            }}
+            disabled={running}
+          >
+            End Session
           </button>
         </div>
       </div>

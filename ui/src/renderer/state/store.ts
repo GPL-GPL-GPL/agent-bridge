@@ -38,6 +38,9 @@ interface AppState {
   // Interject: write a user message into the thread
   interject: (projectPath: string, message: string) => Promise<boolean>
 
+  // End session: wipe .bridge/ and go back to launch
+  endSession: (projectPath: string) => Promise<void>
+
   // Auto-nudge
   autoNudgeEnabled: boolean
   autoNudgeIntervalMs: number
@@ -143,6 +146,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch (err) {
       set({ runError: (err as Error).message })
       return false
+    }
+  },
+
+  endSession: async (projectPath) => {
+    try {
+      const result = await window.api.bridge.endSession(projectPath)
+      if (!result.ok) {
+        set({ runError: result.error ?? 'Failed to end session' })
+        return
+      }
+      set({ session: null, runError: null })
+      await get().refreshProjects()
+    } catch (err) {
+      set({ runError: (err as Error).message })
     }
   },
 

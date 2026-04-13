@@ -1,6 +1,6 @@
 import { ipcMain, shell } from 'electron'
 import { getLogger, logError } from './logger'
-import { listProjects, createProject, initBridge, runBridge, nudgeBridge, interject, getSession, launchProject } from './bridge-runner'
+import { listProjects, createProject, initBridge, runBridge, nudgeBridge, interject, getSession, endSession, launchProject } from './bridge-runner'
 
 export function registerIpc(): void {
   const log = getLogger()
@@ -65,6 +65,15 @@ export function registerIpc(): void {
     } catch (err) {
       logError('ipc bridge:getSession failed', err)
       return null
+    }
+  })
+
+  ipcMain.handle('bridge:endSession', async (_e, projectPath: string) => {
+    try {
+      return await endSession(projectPath)
+    } catch (err) {
+      logError('ipc bridge:endSession failed', err)
+      throw new Error((err as Error).message ?? 'failed to end session')
     }
   })
 
