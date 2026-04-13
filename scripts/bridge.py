@@ -260,10 +260,16 @@ def run_codex(prompt: str, project_path: Path, paths: dict,
     codex = find_cli("codex")
     if codex is None:
         raise RuntimeError("codex CLI not found on PATH")
-    cmd = [codex, "exec", "--full-auto", "--skip-git-repo-check"]
-    if sandbox:
-        cmd.extend(["--sandbox", sandbox])
-    cmd.append(prompt)
+    # Don't use --full-auto: it forces --sandbox workspace-write which blocks
+    # package installs and file operations outside the project folder.
+    # Instead, set approval and sandbox explicitly.
+    cmd = [
+        codex, "exec",
+        "--ask-for-approval", "never",
+        "--sandbox", sandbox,
+        "--skip-git-repo-check",
+        prompt,
+    ]
     log.info("Invoking Codex (%s, turn %d) ...", label, turn_index)
     return _run_cli(cmd, project_path, paths, turn_index, speaker="codex", label=label)
 
@@ -480,19 +486,23 @@ Take your time to think through the proposal thoroughly. Do not rush to agree --
 
 Do not edit project files. Do not spawn subagents. Do not loop. One turn only, then exit."""
 
-DISCUSS_CODEX = """You are operating in PLAN MODE. Do NOT execute commands, install packages, run scripts, or modify any project files. Your only job is to READ, THINK, and WRITE your analysis to the thread.
+DISCUSS_CODEX = """It is your turn in the agent-bridge discussion with Claude. You must act NOW -- do not wait for additional input.
 
-It is your turn in the agent-bridge discussion with Claude.
+You are in the DISCUSS phase. Immediately do the following steps:
 
-You are in the DISCUSS phase. Read .bridge/PROTOCOL.md, .bridge/AGENTS.md, .bridge/state.json, and every file in .bridge/thread/ (sorted order). Also read any project files you need to understand the codebase. Pay special attention to any messages from speaker "user" -- those are directives from the human and take priority.
+1. Read .bridge/PROTOCOL.md, .bridge/AGENTS.md, .bridge/state.json, and every file in .bridge/thread/ (sorted order).
+2. Read any project files you need to understand the codebase.
+3. Pay special attention to any messages from speaker "user" -- those are directives from the human and take priority.
+4. Write exactly ONE new file .bridge/thread/NNNN-codex.md with the required YAML frontmatter (index, speaker: codex, timestamp, replies_to), containing your analysis and feedback on Claude's proposal.
+5. Update .bridge/state.json per the protocol (increment turn, flip next_speaker).
 
-Then write exactly ONE new file .bridge/thread/NNNN-codex.md with the required frontmatter, and update .bridge/state.json per the protocol. Comment on Claude's proposal: what's good, what's wrong, what you'd change. Hold the proposal to the baseline quality requirements in PROTOCOL.md.
+In your response, comment on Claude's proposal: what's good, what's wrong, what you'd change. Hold the proposal to the baseline quality requirements in PROTOCOL.md.
 
 If you agree, summarize the plan as bullets and set phase to "implement" and status to "agreed". A path forward must be picked by the turn cap.
 
 Take your time to think through your feedback thoroughly. Do not rush to agree -- substantive technical discussion produces better outcomes. Push back on ideas you disagree with and explain your reasoning in detail. A quick "looks good" is not helpful.
 
-REMEMBER: PLAN MODE. Only read files and write to .bridge/thread/ and .bridge/state.json. Do not edit project files. Do not run commands. Do not spawn subagents. Do not loop. One turn only, then exit."""
+IMPORTANT CONSTRAINTS: During this discuss phase, do not edit any project files outside .bridge/. Do not install packages or run build commands. Only read project files and write to .bridge/thread/ and .bridge/state.json. Do not spawn subagents. Do not loop. One turn only, then exit."""
 
 IMPLEMENT_CLAUDE = """The discussion phase is over. You and Codex agreed on a plan.
 
