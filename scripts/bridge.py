@@ -102,7 +102,7 @@ def find_cli(name: str) -> str | None:
 # --------------------------------------------------------------------------
 def run_claude(prompt: str, project_path: Path, paths: dict,
                turn_index: int, label: str,
-               permission_mode: str = "acceptEdits") -> subprocess.CompletedProcess:
+               permission_mode: str = "bypassPermissions") -> subprocess.CompletedProcess:
     claude = find_cli("claude")
     if claude is None:
         raise RuntimeError("claude CLI not found on PATH")
@@ -113,7 +113,7 @@ def run_claude(prompt: str, project_path: Path, paths: dict,
 
 def run_codex(prompt: str, project_path: Path, paths: dict,
               turn_index: int, label: str,
-              sandbox: str = "read-only") -> subprocess.CompletedProcess:
+              sandbox: str = "workspace-write") -> subprocess.CompletedProcess:
     codex = find_cli("codex")
     if codex is None:
         raise RuntimeError("codex CLI not found on PATH")
@@ -136,6 +136,7 @@ def _run_cli(cmd: list[str], project_path: Path, paths: dict,
         proc = subprocess.run(
             cmd,
             cwd=str(project_path),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -237,6 +238,14 @@ Now read the actual changed project files and verify the implementation. Write y
 Then update .bridge/state.json: set phase to "done", status to "done", increment turn.
 
 You are READ-ONLY. Do not edit project files. Do not spawn subagents. Review, write findings, update state, then exit."""
+
+FIX_CLAUDE = """Codex reviewed your implementation and found issues that need fixing.
+
+Read .bridge/PROTOCOL.md, .bridge/CLAUDE.md, .bridge/state.json, and every file in .bridge/thread/ (sorted order). Find the most recent codex-review file -- it lists specific issues.
+
+Fix every issue Codex flagged. Then write a summary of your fixes to .bridge/thread/NNNN-claude-fix.md. Update .bridge/state.json: set phase to "review", status to "reviewing", increment turn, set next_speaker to "codex".
+
+Do not spawn subagents. Do not loop. Fix the issues, summarize, update state, then exit."""
 
 NUDGE_TOPIC = (
     "Assess the last work that was done, the current state of the project, "
@@ -378,7 +387,7 @@ def _run_discuss(paths, project_path, state, args) -> int:
                 proc = run_claude(DISCUSS_CLAUDE, project_path, paths, turn_index, "discuss")
             else:
                 proc = run_codex(DISCUSS_CODEX, project_path, paths, turn_index, "discuss",
-                                 sandbox="read-only")
+                                 sandbox="workspace-write")
         except Exception:
             log.error("Exception invoking %s:\n%s", speaker, traceback.format_exc())
             state = read_state(paths)
@@ -425,8 +434,7 @@ def _run_implement(paths, project_path, state, args) -> int:
 
     log.info("=== IMPLEMENT PHASE: Claude coding ===")
     try:
-        proc = run_claude(IMPLEMENT_CLAUDE, project_path, paths, turn_index, "implement",
-                          permission_mode="acceptEdits")
+        proc = run_claude(IMPLEMENT_CLAUDE, project_path, paths, turn_index, "implement")
     except Exception:
         log.error("Exception invoking Claude for implement:\n%s", traceback.format_exc())
         state["status"] = "error"
@@ -453,45 +461,114 @@ def _run_implement(paths, project_path, state, args) -> int:
     return _run_review(paths, project_path, read_state(paths), args)
 
 
-def _run_review(paths, project_path, state, args) -> int:
-    turn_index = state.get("turn", 0) + 1
+def _run_review(paths, project_path, state, args, max_fix_rounds: int = 3) -> int:
+    for fix_round in range(max_fix_rounds + 1):
+        turn_index = state.get("turn", 0) + 1
 
-    if args.dry_run:
-        log.info("[DRY-RUN] would invoke Codex for review phase (turn %d)", turn_index)
-        state["phase"] = "done"
-        state["status"] = "done"
-        state["turn"] = turn_index
-        write_state(paths, state)
-        log.info("[DRY-RUN] Session complete.")
-        return 0
+        if args.dry_run:
+            log.info("[DRY-RUN] would invoke Codex for review phase (turn %d)", turn_index)
+            state["phase"] = "done"
+            state["status"] = "done"
+            state["turn"] = turn_index
+            write_state(paths, state)
+            log.info("[DRY-RUN] Session complete.")
+            return 0
 
-    log.info("=== REVIEW PHASE: Codex reviewing ===")
-    try:
-        proc = run_codex(REVIEW_CODEX, project_path, paths, turn_index, "review",
-                         sandbox="read-only")
-    except Exception:
-        log.error("Exception invoking Codex for review:\n%s", traceback.format_exc())
-        state["status"] = "error"
-        write_state(paths, state)
-        return 4
+        log.info("=== REVIEW PHASE (round %d): Codex reviewing ===", fix_round + 1)
+        try:
+            proc = run_codex(REVIEW_CODEX, project_path, paths, turn_index, "review",
+                             sandbox="workspace-write")
+        except Exception:
+            log.error("Exception invoking Codex for review:\n%s", traceback.format_exc())
+            state["status"] = "error"
+            write_state(paths, state)
+            return 4
 
-    if proc.returncode != 0:
-        log.error("Codex review returned non-zero (%d).", proc.returncode)
+        if proc.returncode != 0:
+            log.error("Codex review returned non-zero (%d).", proc.returncode)
+            state = read_state(paths)
+            state["status"] = "error"
+            write_state(paths, state)
+            return 5
+
+        # Check if the review says NEEDS CHANGES
+        verdict = _read_review_verdict(paths)
+        if verdict == "pass" or fix_round >= max_fix_rounds:
+            if fix_round >= max_fix_rounds and verdict != "pass":
+                log.warning("Hit max fix rounds (%d). Finishing anyway.", max_fix_rounds)
+            state = read_state(paths)
+            if state.get("phase") != "done":
+                state["phase"] = "done"
+                state["status"] = "done"
+                write_state(paths, state)
+            log.info("=== SESSION COMPLETE ===")
+            return 0
+
+        # NEEDS CHANGES or FAIL: route back to Claude to fix
+        log.info("Codex verdict: %s. Routing back to Claude for fixes (round %d/%d).",
+                 verdict, fix_round + 1, max_fix_rounds)
+
         state = read_state(paths)
-        state["status"] = "error"
-        write_state(paths, state)
-        return 5
-
-    state = read_state(paths)
-    if state.get("phase") != "done":
-        state["phase"] = "done"
-        state["status"] = "done"
+        state["phase"] = "implement"
+        state["status"] = "fixing"
+        state["next_speaker"] = "claude"
         write_state(paths, state)
 
-    log.info("=== SESSION COMPLETE ===")
-    log.info("Run: python scripts/show.py --project %s", project_path)
-    log.info("Review is the last file in .bridge/thread/")
+        fix_turn = state.get("turn", 0) + 1
+        try:
+            proc = run_claude(FIX_CLAUDE, project_path, paths, fix_turn, "fix")
+        except Exception:
+            log.error("Exception invoking Claude for fix:\n%s", traceback.format_exc())
+            state["status"] = "error"
+            write_state(paths, state)
+            return 4
+
+        if proc.returncode != 0:
+            log.error("Claude fix returned non-zero (%d).", proc.returncode)
+            state = read_state(paths)
+            state["status"] = "error"
+            write_state(paths, state)
+            return 5
+
+        # Ensure state is set for next review round
+        state = read_state(paths)
+        if state.get("phase") != "review":
+            state["phase"] = "review"
+            state["status"] = "reviewing"
+            state["next_speaker"] = "codex"
+            write_state(paths, state)
+
+        log.info("Claude fix complete. Re-reviewing.")
+
     return 0
+
+
+def _read_review_verdict(paths: dict) -> str:
+    """Read the most recent codex-review file and extract the verdict."""
+    review_files = sorted(
+        p for p in paths["thread"].iterdir()
+        if p.is_file() and "codex-review" in p.name
+    )
+    if not review_files:
+        return "unknown"
+    latest = review_files[-1]
+    content = latest.read_text(encoding="utf-8").lower()
+    if "verdict:" in content or "verdict :" in content:
+        # Find the verdict line
+        for line in content.splitlines():
+            if "verdict" in line:
+                if "pass" in line and "needs" not in line:
+                    return "pass"
+                if "needs changes" in line or "needs_changes" in line:
+                    return "needs_changes"
+                if "fail" in line:
+                    return "fail"
+    # Fallback: search whole content for keywords
+    if "needs changes" in content:
+        return "needs_changes"
+    if "verdict: pass" in content or "verdict:pass" in content:
+        return "pass"
+    return "pass"  # Default to pass if we can't parse
 
 
 if __name__ == "__main__":

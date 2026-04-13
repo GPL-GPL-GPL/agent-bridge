@@ -75,13 +75,18 @@ export default function SessionView(): JSX.Element {
         </div>
 
         <div className={styles.statusActions}>
-          {isDone && (
+          {!running && (
             <button
               className={styles.actionBtn}
               onClick={() => runBridge(selectedProject)}
               disabled={running}
             >
-              {running ? 'Running...' : 'Re-run Bridge'}
+              {isDone ? 'Re-run Bridge' : 'Resume Bridge'}
+            </button>
+          )}
+          {running && (
+            <button className={styles.actionBtn} disabled>
+              Running...
             </button>
           )}
           <button
@@ -122,7 +127,7 @@ export default function SessionView(): JSX.Element {
       )}
 
       {/* User interject */}
-      {!isDone && (
+      {(
         <div className={styles.interjectBar}>
           <textarea
             className={styles.interjectInput}

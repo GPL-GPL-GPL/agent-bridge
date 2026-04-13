@@ -18,6 +18,7 @@ import argparse
 import json
 import logging
 import shutil
+import subprocess
 import sys
 import traceback
 from datetime import datetime, timezone
@@ -90,6 +91,20 @@ def main() -> int:
             log.info("Copied %s -> .bridge/%s", fname, fname)
         else:
             log.warning("Missing %s in agent-bridge root, skipping copy", fname)
+
+    # Init git repo if not already one (Codex uses git diff for reviews)
+    git_dir = project_path / ".git"
+    if not git_dir.exists():
+        try:
+            subprocess.run(
+                ["git", "init"],
+                cwd=str(project_path),
+                capture_output=True,
+                timeout=10,
+            )
+            log.info("Initialized git repo in %s", project_path)
+        except Exception:
+            log.warning("Could not init git repo:\n%s", traceback.format_exc())
 
     # Add .bridge/ to .gitignore if not already there
     gitignore = project_path / ".gitignore"
