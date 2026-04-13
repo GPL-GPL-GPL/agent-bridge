@@ -255,18 +255,14 @@ def run_claude(prompt: str, project_path: Path, paths: dict,
 
 
 def run_codex(prompt: str, project_path: Path, paths: dict,
-              turn_index: int, label: str,
-              sandbox: str = "danger-full-access") -> subprocess.CompletedProcess:
+              turn_index: int, label: str) -> subprocess.CompletedProcess:
     codex = find_cli("codex")
     if codex is None:
         raise RuntimeError("codex CLI not found on PATH")
-    # Don't use --full-auto: it forces --sandbox workspace-write which blocks
-    # package installs and file operations outside the project folder.
-    # Instead, set approval and sandbox explicitly.
     cmd = [
         codex, "exec",
         "--ask-for-approval", "never",
-        "--sandbox", sandbox,
+        "--dangerously-bypass-approvals-and-sandbox",
         "--skip-git-repo-check",
         prompt,
     ]
