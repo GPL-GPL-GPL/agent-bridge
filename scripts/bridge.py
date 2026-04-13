@@ -167,14 +167,9 @@ def _run_cli(cmd: list[str], project_path: Path, paths: dict,
         t_out.start()
         t_err.start()
 
-        proc.wait(timeout=60 * 10)
+        proc.wait()  # no timeout -- let the model finish
         t_out.join(timeout=5)
         t_err.join(timeout=5)
-
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        log.error("Turn %d (%s/%s) timed out after 10 minutes", turn_index, speaker, label)
-        raise
 
     elapsed = time.monotonic() - start
     stdout_text = "".join(stdout_lines)

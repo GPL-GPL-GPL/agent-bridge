@@ -127,7 +127,7 @@ export async function runBridge(projectPath: string): Promise<RunResult> {
     const result = await runPython([
       join(BRIDGE_SCRIPTS, 'bridge.py'),
       '--project', projectPath
-    ], 60 * 30) // 30 min timeout for full pipeline
+    ]) // no timeout -- Python has per-CLI timeouts
 
     if (result.exitCode !== 0) {
       return { ok: false, error: result.stderr || `bridge.py exited with code ${result.exitCode}` }
@@ -219,7 +219,7 @@ export async function nudgeBridge(projectPath: string): Promise<RunResult> {
       join(BRIDGE_SCRIPTS, 'bridge.py'),
       '--project', projectPath,
       '--nudge'
-    ], 60 * 30) // 30 min timeout
+    ]) // no timeout -- Python has per-CLI timeouts
 
     if (result.exitCode !== 0) {
       return { ok: false, error: result.stderr || `bridge.py --nudge exited with code ${result.exitCode}` }
@@ -365,7 +365,7 @@ function parseThreadFile(raw: string, filename: string): ThreadMessage | null {
 // ---------------------------------------------------------------------------
 // Python subprocess helper
 // ---------------------------------------------------------------------------
-function runPython(args: string[], timeoutSec = 600): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+function runPython(args: string[], timeoutSec?: number): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const log = getLogger()
     const proc = spawn(python(), args, {
@@ -394,18 +394,21 @@ function runPython(args: string[], timeoutSec = 600): Promise<{ exitCode: number
       }
     })
 
-    const timer = setTimeout(() => {
-      proc.kill('SIGTERM')
-      reject(new Error(`Python process timed out after ${timeoutSec}s`))
-    }, timeoutSec * 1000)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    if (timeoutSec) {
+      timer = setTimeout(() => {
+        proc.kill('SIGTERM')
+        reject(new Error(`Python process timed out after ${timeoutSec}s`))
+      }, timeoutSec * 1000)
+    }
 
     proc.on('error', (err) => {
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       reject(err)
     })
 
     proc.on('close', (code) => {
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       // Flush remaining buffer
       if (stderrBuf.trim()) pushLogLine(stderrBuf)
       log.info({ args: args.slice(0, 2), exitCode: code }, 'python process exited')
