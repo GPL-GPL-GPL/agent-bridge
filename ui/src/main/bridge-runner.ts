@@ -201,7 +201,7 @@ function runPython(args: string[], timeoutSec = 600): Promise<{ exitCode: number
       cwd: PROJECTS_DIR,
       env: { ...process.env },
       stdio: ['ignore', 'pipe', 'pipe'],
-      shell: true
+      windowsHide: true
     })
 
     let stdout = ''
