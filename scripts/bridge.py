@@ -480,7 +480,9 @@ Take your time to think through the proposal thoroughly. Do not rush to agree --
 
 Do not edit project files. Do not spawn subagents. Do not loop. One turn only, then exit."""
 
-DISCUSS_CODEX = """It is your turn in the agent-bridge discussion with Claude.
+DISCUSS_CODEX = """You are operating in PLAN MODE. Do NOT execute commands, install packages, run scripts, or modify any project files. Your only job is to READ, THINK, and WRITE your analysis to the thread.
+
+It is your turn in the agent-bridge discussion with Claude.
 
 You are in the DISCUSS phase. Read .bridge/PROTOCOL.md, .bridge/AGENTS.md, .bridge/state.json, and every file in .bridge/thread/ (sorted order). Also read any project files you need to understand the codebase. Pay special attention to any messages from speaker "user" -- those are directives from the human and take priority.
 
@@ -490,7 +492,7 @@ If you agree, summarize the plan as bullets and set phase to "implement" and sta
 
 Take your time to think through your feedback thoroughly. Do not rush to agree -- substantive technical discussion produces better outcomes. Push back on ideas you disagree with and explain your reasoning in detail. A quick "looks good" is not helpful.
 
-Do not edit project files. Do not spawn subagents. Do not loop. One turn only, then exit."""
+REMEMBER: PLAN MODE. Only read files and write to .bridge/thread/ and .bridge/state.json. Do not edit project files. Do not run commands. Do not spawn subagents. Do not loop. One turn only, then exit."""
 
 IMPLEMENT_CLAUDE = """The discussion phase is over. You and Codex agreed on a plan.
 
