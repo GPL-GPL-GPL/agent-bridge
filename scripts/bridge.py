@@ -261,7 +261,6 @@ def run_codex(prompt: str, project_path: Path, paths: dict,
         raise RuntimeError("codex CLI not found on PATH")
     cmd = [
         codex, "exec",
-        "--ask-for-approval", "never",
         "--dangerously-bypass-approvals-and-sandbox",
         "--skip-git-repo-check",
         prompt,
