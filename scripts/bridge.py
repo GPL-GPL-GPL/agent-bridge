@@ -563,52 +563,50 @@ NUDGE_TOPIC = (
 )
 
 # Swarm-mode specialized role prompts
+# Full role definitions live in SWARM.md (copied to .bridge/ at session start).
+# These prompts point agents to that file for their identity and boundaries.
 SWARM_ROLES = {
     "architect": {
         "speaker": "claude",
         "label": "architect",
-        "prompt": """You are the ARCHITECT in a swarm-mode session. Your job is to design the system.
+        "prompt": """You are the ARCHITECT in a swarm-mode session.
 
-Read .bridge/PROTOCOL.md, .bridge/state.json, and all thread files. Read project files to understand the codebase.
+Read .bridge/SWARM.md first -- it defines your identity, responsibilities, boundaries, and deliverables. Then read .bridge/PROTOCOL.md, .bridge/CLAUDE.md, .bridge/state.json, and all thread files. Read project files to understand the codebase.
 
-Focus EXCLUSIVELY on architecture: folder structure, module boundaries, data models, API contracts, component hierarchy, state management patterns. Write your architectural design to .bridge/thread/NNNN-claude-architect.md.
+Follow your role definition in SWARM.md exactly. Write your architectural design to .bridge/thread/NNNN-claude-architect.md with the deliverables listed in SWARM.md.
 
-Do not write implementation code. Do not discuss UI details. Architecture only. Update state.json: increment turn, set next_speaker to "codex".""",
+Do not write implementation code. Do not spawn subagents. Do not loop. Design, write your spec, update state.json, then exit.""",
     },
     "frontend": {
         "speaker": "claude",
         "label": "frontend",
         "prompt": """You are the FRONTEND SPECIALIST in a swarm-mode session.
 
-Read .bridge/PROTOCOL.md, .bridge/state.json, and all thread files (especially the architect's design). Read project files.
+Read .bridge/SWARM.md first -- it defines your identity, responsibilities, boundaries, and deliverables. Then read .bridge/PROTOCOL.md, .bridge/CLAUDE.md, .bridge/state.json, and all thread files (especially the architect's design).
 
-Focus EXCLUSIVELY on frontend implementation: components, styling, user interaction, responsive design, accessibility, loading states, error display. Implement only the frontend portions of the agreed design. Write a summary to .bridge/thread/NNNN-claude-frontend.md.
+Follow your role definition in SWARM.md exactly. Implement only the frontend portions. Write a summary to .bridge/thread/NNNN-claude-frontend.md with the deliverables listed in SWARM.md.
 
-Update state.json: increment turn, set next_speaker to "codex".""",
+Do not touch backend files. Do not spawn subagents. Do not loop. Implement, summarize, update state.json, then exit.""",
     },
     "backend": {
         "speaker": "codex",
         "label": "backend",
         "prompt": """You are the BACKEND SPECIALIST in a swarm-mode session.
 
-Read .bridge/PROTOCOL.md, .bridge/state.json, and all thread files (especially the architect's design). Read project files.
+Read .bridge/SWARM.md first -- it defines your identity, responsibilities, boundaries, and deliverables. Then read .bridge/PROTOCOL.md, .bridge/AGENTS.md, .bridge/state.json, and all thread files (especially the architect's design).
 
-Focus EXCLUSIVELY on backend implementation: API routes, data processing, file I/O, server setup, database logic. Implement only the backend portions of the agreed design. Write a summary to .bridge/thread/NNNN-codex-backend.md.
+Follow your role definition in SWARM.md exactly. Implement only the backend portions. Write a summary to .bridge/thread/NNNN-codex-backend.md with the deliverables listed in SWARM.md.
 
-Update state.json: increment turn, set next_speaker to "claude".""",
+Do not touch frontend files. Do not spawn subagents. Do not loop. Implement, summarize, update state.json, then exit.""",
     },
     "qa": {
         "speaker": "codex",
         "label": "qa",
         "prompt": """You are the QA SPECIALIST in a swarm-mode session.
 
-Read .bridge/PROTOCOL.md, .bridge/state.json, and all thread files. Read ALL project files that were created or modified.
+Read .bridge/SWARM.md first -- it defines your identity, responsibilities, boundaries, and deliverables. Then read .bridge/PROTOCOL.md, .bridge/AGENTS.md, .bridge/state.json, and all thread files. Read ALL project files that were created or modified.
 
-Focus EXCLUSIVELY on quality: review every file for bugs, security issues, missing error handling, edge cases, broken references, and inconsistencies between frontend and backend. Write your QA report to .bridge/thread/NNNN-codex-qa.md with:
-- Bugs found (file, line, issue)
-- Security issues
-- Missing error handling
-- Verdict: PASS or NEEDS FIXES (list them)
+Follow your role definition in SWARM.md exactly. You are READ-ONLY -- do not edit project files. Write your QA report to .bridge/thread/NNNN-codex-qa.md with the sections listed in SWARM.md.
 
 Update state.json: increment turn.""",
     },
