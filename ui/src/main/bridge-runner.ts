@@ -120,6 +120,50 @@ export async function runBridge(projectPath: string): Promise<RunResult> {
 }
 
 // ---------------------------------------------------------------------------
+// Launch: detect what the project built and open it
+// ---------------------------------------------------------------------------
+export async function launchProject(projectPath: string): Promise<{ ok: boolean; launched: string }> {
+  const log = getLogger()
+  const { shell } = await import('electron')
+
+  // Priority order: index.html, package.json (npm start), *.py (python), folder
+  const indexHtml = join(projectPath, 'index.html')
+  const packageJson = join(projectPath, 'package.json')
+
+  if (existsSync(indexHtml)) {
+    log.info({ projectPath }, 'launching index.html in browser')
+    await shell.openPath(indexHtml)
+    return { ok: true, launched: 'index.html' }
+  }
+
+  if (existsSync(packageJson)) {
+    try {
+      const raw = await readFile(packageJson, 'utf-8')
+      const pkg = JSON.parse(raw)
+      if (pkg.scripts?.start || pkg.scripts?.dev) {
+        const script = pkg.scripts.start ? 'start' : 'dev'
+        log.info({ projectPath, script }, 'launching npm project')
+        const { spawn: nodeSpawn } = await import('node:child_process')
+        nodeSpawn('npm', ['run', script], {
+          cwd: projectPath,
+          stdio: 'ignore',
+          detached: true,
+          windowsHide: true
+        }).unref()
+        return { ok: true, launched: `npm run ${script}` }
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // Fallback: open the folder
+  log.info({ projectPath }, 'no launchable entry point found, opening folder')
+  await shell.openPath(projectPath)
+  return { ok: true, launched: 'folder' }
+}
+
+// ---------------------------------------------------------------------------
 // Nudge: reset a done session and run a new improvement cycle
 // ---------------------------------------------------------------------------
 export async function nudgeBridge(projectPath: string): Promise<RunResult> {

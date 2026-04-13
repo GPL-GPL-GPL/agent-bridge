@@ -92,6 +92,22 @@
   cursor: not-allowed;
 }
 
+.actionBtnLaunch {
+  background: var(--color-success);
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 8px 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-bg-0);
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.actionBtnLaunch:hover {
+  filter: brightness(1.15);
+}
+
 .actionBtnSecondary {
   background: transparent;
   border: 1px solid var(--color-border);

@@ -1,6 +1,6 @@
 import { ipcMain, shell } from 'electron'
 import { getLogger, logError } from './logger'
-import { listProjects, createProject, initBridge, runBridge, nudgeBridge, interject, getSession } from './bridge-runner'
+import { listProjects, createProject, initBridge, runBridge, nudgeBridge, interject, getSession, launchProject } from './bridge-runner'
 
 export function registerIpc(): void {
   const log = getLogger()
@@ -73,6 +73,15 @@ export function registerIpc(): void {
       await shell.openPath(projectPath)
     } catch (err) {
       logError('ipc bridge:openFolder failed', err)
+    }
+  })
+
+  ipcMain.handle('bridge:launchProject', async (_e, projectPath: string) => {
+    try {
+      return await launchProject(projectPath)
+    } catch (err) {
+      logError('ipc bridge:launchProject failed', err)
+      return { ok: false, launched: '' }
     }
   })
 

@@ -96,6 +96,14 @@ export default function SessionView(): JSX.Element {
           >
             Refresh
           </button>
+          {isDone && (
+            <button
+              className={styles.actionBtnLaunch}
+              onClick={() => window.api.bridge.launchProject(selectedProject)}
+            >
+              Launch Project
+            </button>
+          )}
           <button
             className={styles.actionBtnSecondary}
             onClick={() => window.api.bridge.openFolder(selectedProject)}

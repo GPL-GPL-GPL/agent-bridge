@@ -104,6 +104,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ running: false, runError: runResult.error ?? 'Run failed' })
       } else {
         set({ running: false, runError: null })
+        // Auto-launch the project when the bridge completes
+        window.api.bridge.launchProject(projectPath)
       }
       // Refresh final state
       await get().refreshSession()
@@ -120,6 +122,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ running: false, runError: result.error ?? 'Run failed' })
       } else {
         set({ running: false, runError: null })
+        // Auto-launch the project when the bridge completes
+        window.api.bridge.launchProject(projectPath)
       }
       await get().refreshSession()
     } catch (err) {
@@ -150,6 +154,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ running: false, runError: result.error ?? 'Nudge failed' })
       } else {
         set({ running: false, runError: null })
+        window.api.bridge.launchProject(projectPath)
       }
       await get().refreshSession()
     } catch (err) {

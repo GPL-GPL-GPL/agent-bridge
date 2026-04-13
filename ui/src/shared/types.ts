@@ -50,6 +50,7 @@ export interface Api {
     interject: (projectPath: string, message: string) => Promise<RunResult>
     getSession: (projectPath: string) => Promise<SessionInfo | null>
     openFolder: (projectPath: string) => Promise<void>
+    launchProject: (projectPath: string) => Promise<{ ok: boolean; launched: string }>
   }
   log: {
     error: (msg: string, meta?: Record<string, unknown>) => void
