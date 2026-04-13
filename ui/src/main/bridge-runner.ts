@@ -63,6 +63,16 @@ export async function createProject(name: string): Promise<{ ok: boolean; error?
   try {
     await mkdir(fullPath, { recursive: true })
     log.info({ name: safeName, path: fullPath }, 'created new project folder')
+
+    // Init git repo so Codex can use git diff for reviews
+    const { execFileSync } = await import('node:child_process')
+    try {
+      execFileSync('git', ['init'], { cwd: fullPath, windowsHide: true })
+      log.info({ path: fullPath }, 'initialized git repo')
+    } catch (gitErr) {
+      log.warn({ path: fullPath, err: gitErr }, 'git init failed (non-fatal)')
+    }
+
     return { ok: true, path: fullPath }
   } catch (err) {
     logError('createProject failed', err)
@@ -76,6 +86,17 @@ export async function createProject(name: string): Promise<{ ok: boolean; error?
 export async function initBridge(projectPath: string, topic: string): Promise<RunResult> {
   const log = getLogger()
   log.info({ projectPath, topic }, 'initBridge')
+
+  // Ensure git repo exists (Codex needs it for diff-based reviews)
+  if (!existsSync(join(projectPath, '.git'))) {
+    try {
+      const { execFileSync } = await import('node:child_process')
+      execFileSync('git', ['init'], { cwd: projectPath, windowsHide: true })
+      log.info({ projectPath }, 'initialized git repo for existing project')
+    } catch (gitErr) {
+      log.warn({ projectPath, err: gitErr }, 'git init failed (non-fatal)')
+    }
+  }
 
   try {
     const result = await runPython([

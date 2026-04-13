@@ -448,7 +448,23 @@ def _run_implement(paths, project_path, state, args) -> int:
         write_state(paths, state)
         return 5
 
-    log.info("Claude implementation complete. Moving to review.")
+    log.info("Claude implementation complete. Committing changes for Codex review.")
+
+    # Stage and commit so Codex can use git diff
+    try:
+        subprocess.run(
+            ["git", "add", "-A"],
+            cwd=str(project_path), capture_output=True, timeout=30,
+        )
+        subprocess.run(
+            ["git", "commit", "-m", "bridge: Claude implementation"],
+            cwd=str(project_path), capture_output=True, timeout=30,
+        )
+        log.info("Git commit created for implementation.")
+    except Exception:
+        log.warning("Git commit failed (non-fatal):\n%s", traceback.format_exc())
+
+    log.info("Moving to review.")
     state = read_state(paths)
 
     if state.get("phase") != "review":
